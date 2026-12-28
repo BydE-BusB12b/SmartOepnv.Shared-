@@ -31,7 +31,11 @@ public static class UmlaufImportPlanner
         /// <summary>Vorbereitete Halte (Zeiten + ggf. Ziele) aus dem Import-Dialog.</summary>
         IReadOnlyList<RouteStopItem>? PreparedStops = null,
         /// <summary>Verkehrstage dieser Fahrt; sonst Request.OperatingDays.</summary>
-        IReadOnlyCollection<DutyOperatingDay>? OperatingDays = null);
+        IReadOnlyCollection<DutyOperatingDay>? OperatingDays = null,
+        string? FromStation = null,
+        string? ToStation = null,
+        /// <summary>Ferienbindung; null = Request.SchoolHolidayMode.</summary>
+        RouteSchoolHolidayMode? SchoolHolidayMode = null);
 
     public sealed record Request(
         string HinTemplateRouteKey,
@@ -45,7 +49,10 @@ public static class UmlaufImportPlanner
         string? AusfahrtTime = null,
         /// <summary>Einfahrtzeit Betr.Hof; wenn gesetzt oder Vorlage Einfahrt hat → letzte Hst = SWS Einfahrt.</summary>
         string? EinfahrtTime = null,
-        bool AddAusfahrt = true);
+        bool AddAusfahrt = true,
+        bool IsReplacementSchedule = false,
+        DateOnly? ServiceDate = null,
+        RouteSchoolHolidayMode SchoolHolidayMode = RouteSchoolHolidayMode.Always);
 
     public sealed record Result(
         int CreatedCount,
@@ -206,7 +213,7 @@ public static class UmlaufImportPlanner
         }
 
         var lastTemplate = ResolveTemplateKey(request, request.Trips[^1]);
-        var willEinfahrt = ShouldAddEinfahrt(editor, request, lastTemplate);
+        var willEinfahrt = !request.IsReplacementSchedule && ShouldAddEinfahrt(editor, request, lastTemplate);
         if (willEinfahrt)
         {
             var ein = string.IsNullOrWhiteSpace(request.EinfahrtTime)
@@ -215,9 +222,10 @@ public static class UmlaufImportPlanner
             sb.AppendLine($"Einfahrt: {SwsEinfahrtStopName} {ein} → letzte Hst der letzten Fahrt");
         }
 
-        if (request.LinkRouteChanges && request.Trips.Count >= 2)
+        var routeChanges = GetRouteChanges(request);
+        if (routeChanges.Count > 0)
         {
-            sb.AppendLine($"Routenwechsel: {request.Trips.Count - 1}× Folgefahrt (Reihenfolge der Liste)");
+            sb.AppendLine($"Routenwechsel: {routeChanges.Count}× Folgefahrt");
         }
 
         sb.AppendLine();
@@ -229,21 +237,26 @@ public static class UmlaufImportPlanner
             var (routeName, lineCourse) = ResolveRouteParts(templateKey, request, trip);
             var tripNumber = RouteDisplayHelper.NormalizeTripNumber(trip.TripNumber);
             var display = RouteDisplayHelper.ToDisplayString(new RouteDefinition(routeName, lineCourse, tripNumber));
-            var stopCount = AutoSchedulePlanner.CountStopsForRoute(editor, templateKey);
+            var stopCount = trip.PreparedStops?.Count ?? AutoSchedulePlanner.CountStopsForRoute(editor, templateKey);
             var dirLabel = trip.Direction == Direction.Hin ? "Hin" : "Rück";
             var endPart = string.IsNullOrWhiteSpace(trip.EndTime) ? string.Empty : $"–{trip.EndTime}";
             var days = ResolveOperatingDays(request, trip);
+            var holidayMode = ResolveSchoolHolidayMode(request, trip);
             sb.AppendLine(
                 $"{i + 1}. {dirLabel}  Fahrt {tripNumber}  {trip.StartTime}{endPart}  → {display}  ({stopCount} Hst)");
             sb.AppendLine($"    Verkehr: {DutyOperatingDayHelper.FormatDisplay(days)}");
+            if (holidayMode != RouteSchoolHolidayMode.Always)
+            {
+                sb.AppendLine($"    Ferien: {RouteSchoolHolidayModeText.DisplayLabel(holidayMode)}");
+            }
             if (trip.AnchorTimes is { Count: > 0 })
             {
                 sb.AppendLine($"    Anker: {string.Join(", ", trip.AnchorTimes.Select(kv => $"{kv.Key}={kv.Value}"))}");
             }
 
-            if (request.LinkRouteChanges && i < request.Trips.Count - 1)
+            if (routeChanges.TryGetValue(i, out var nextIndex))
             {
-                var next = request.Trips[i + 1];
+                var next = request.Trips[nextIndex];
                 var nextTrip = RouteDisplayHelper.NormalizeTripNumber(next.TripNumber);
                 sb.AppendLine($"    → Folgefahrt {nextTrip}");
             }
@@ -270,6 +283,7 @@ public static class UmlaufImportPlanner
         foreach (var trip in request.Trips)
         {
             var operatingDays = RouteOperatingDaysEditor.EffectiveDaySet(ResolveOperatingDays(request, trip));
+            var schoolHolidayMode = ResolveSchoolHolidayMode(request, trip);
             var templateKey = ResolveTemplateKey(request, trip);
             var templateStopsRaw = GetTemplateStops(editor, templateKey);
             if (templateStopsRaw.Count == 0)
@@ -296,6 +310,7 @@ public static class UmlaufImportPlanner
                 lineCourse,
                 trip.TripNumber,
                 operatingDays,
+                schoolHolidayMode,
                 reservedTripKeys,
                 out var suffixUsed);
             if (suffixUsed)
@@ -304,13 +319,15 @@ public static class UmlaufImportPlanner
                     $"Fahrt {trip.TripNumber} → {uniqueTrip} (Konflikt, Suffix gesetzt).");
             }
 
-            reservedTripKeys.Add(BuildTripReserveKey(lineCourse, uniqueTrip, operatingDays));
+            reservedTripKeys.Add(BuildTripReserveKey(lineCourse, uniqueTrip, operatingDays, schoolHolidayMode));
 
             var definition = new RouteDefinition(routeName, lineCourse, uniqueTrip);
             var templateDateRange = editor.GetRouteDateRange(templateKey);
-            var templateDateRangeArg = templateDateRange.IsRestricted ? templateDateRange : null;
+            var templateDateRangeArg = request.ServiceDate is { } serviceDate
+                ? new RouteDateRange { From = serviceDate, To = serviceDate }
+                : templateDateRange.IsRestricted && !request.IsReplacementSchedule ? templateDateRange : null;
             var templateOperatingDates = editor.GetRouteOperatingDates(templateKey);
-            var templateOperatingDatesArg = RouteOperatingDatesEditor.IsRestricted(templateOperatingDates)
+            var templateOperatingDatesArg = !request.IsReplacementSchedule && RouteOperatingDatesEditor.IsRestricted(templateOperatingDates)
                 ? templateOperatingDates
                 : null;
             var templateInteriorDestination = editor.GetRouteInteriorDisplayDestination(templateKey);
@@ -321,13 +338,14 @@ public static class UmlaufImportPlanner
             if (!editor.TryAddRoute(
                     definition,
                     operatingDays,
-                    templateKey,
+                    request.IsReplacementSchedule ? null : templateKey,
                     out var displayKey,
                     out var addError,
                     inItcsRouteList: templateInItcsRouteList,
                     mainDeviceOnly: templateMainDeviceOnly,
                     dateRange: templateDateRangeArg,
-                    operatingDates: templateOperatingDatesArg))
+                    operatingDates: templateOperatingDatesArg,
+                    schoolHolidayMode: schoolHolidayMode))
             {
                 throw new InvalidOperationException(addError ?? $"Route konnte nicht angelegt werden ({trip.TripNumber}).");
             }
@@ -351,17 +369,20 @@ public static class UmlaufImportPlanner
                 ApplyTimes(editor, displayKey, templateStops, trip);
             }
 
-            if (!string.IsNullOrWhiteSpace(templateInteriorDestination))
+            if (!request.IsReplacementSchedule && !string.IsNullOrWhiteSpace(templateInteriorDestination))
             {
                 editor.SetRouteInteriorDisplayDestination(displayKey, templateInteriorDestination);
             }
 
-            if (!string.IsNullOrWhiteSpace(templateInteriorHint))
+            if (!request.IsReplacementSchedule && !string.IsNullOrWhiteSpace(templateInteriorHint))
             {
                 editor.SetRouteInteriorHint(displayKey, templateInteriorHint);
             }
 
-            editor.SetAutoScheduleSourceRoute(displayKey, templateKey);
+            if (!request.IsReplacementSchedule)
+            {
+                editor.SetAutoScheduleSourceRoute(displayKey, templateKey);
+            }
 
             // Von der Vorlage geerbte Folgefahrten entfernen – werden ggf. neu gesetzt.
             ClearRouteChangeOnRoute(editor, displayKey);
@@ -376,7 +397,8 @@ public static class UmlaufImportPlanner
         }
 
         // Einfahrt aus Umlaufkarte (Betr.Hof-Endzeit) oder wenn Vorlage bereits Einfahrt hatte
-        var addEinfahrt = !string.IsNullOrWhiteSpace(request.EinfahrtTime) || anyTemplateHadEinfahrt;
+        var addEinfahrt = !request.IsReplacementSchedule &&
+                         (!string.IsNullOrWhiteSpace(request.EinfahrtTime) || anyTemplateHadEinfahrt);
         if (addEinfahrt && createdKeys.Count > 0)
         {
             ApplySwsEinfahrt(editor, createdKeys[^1], request.EinfahrtTime, warnings);
@@ -385,7 +407,9 @@ public static class UmlaufImportPlanner
         var linkedCount = 0;
         if (request.LinkRouteChanges)
         {
-            linkedCount = LinkSequentialRouteChanges(editor, createdKeys);
+            linkedCount = request.IsReplacementSchedule
+                ? LinkRouteChanges(editor, createdKeys, GetRouteChanges(request))
+                : LinkSequentialRouteChanges(editor, createdKeys);
         }
 
         return new Result(createdKeys.Count, firstKey, createdKeys, warnings, linkedCount);
@@ -398,17 +422,40 @@ public static class UmlaufImportPlanner
     public static int LinkSequentialRouteChanges(
         EditableRoutePackage editor,
         IReadOnlyList<string> createdRouteKeys)
+        => createdRouteKeys.Count < 2 ? 0 :
+            LinkRouteChanges(editor, createdRouteKeys, SequentialRouteChanges(createdRouteKeys.Count));
+
+    private static Dictionary<int, int> GetRouteChanges(Request request)
     {
-        if (createdRouteKeys.Count < 2)
+        if (!request.LinkRouteChanges)
         {
-            return 0;
+            return [];
         }
 
+        return request.IsReplacementSchedule
+            ? DutyTemplateBusTrips.FindConnections(request.Trips.Select(trip => new DutyTemplateImportRow
+                {
+                    FromStation = trip.FromStation ?? string.Empty,
+                    ToStation = trip.ToStation ?? string.Empty,
+                    FromTime = trip.StartTime,
+                    ToTime = trip.EndTime ?? string.Empty
+                }).ToList()).ToDictionary(link => link.From, link => link.To)
+            : SequentialRouteChanges(request.Trips.Count);
+    }
+
+    private static Dictionary<int, int> SequentialRouteChanges(int count) =>
+        Enumerable.Range(0, Math.Max(0, count - 1)).ToDictionary(index => index, index => index + 1);
+
+    private static int LinkRouteChanges(
+        EditableRoutePackage editor,
+        IReadOnlyList<string> createdRouteKeys,
+        IReadOnlyDictionary<int, int> routeChanges)
+    {
         var linked = 0;
-        for (var i = 0; i < createdRouteKeys.Count - 1; i++)
+        foreach (var (from, to) in routeChanges)
         {
-            var fromKey = createdRouteKeys[i];
-            var toKey = createdRouteKeys[i + 1];
+            var fromKey = createdRouteKeys[from];
+            var toKey = createdRouteKeys[to];
             var endStop = ResolveEndStop(editor, fromKey);
             if (endStop is null)
             {
@@ -422,10 +469,13 @@ public static class UmlaufImportPlanner
             linked++;
         }
 
-        var lastEnd = ResolveEndStop(editor, createdRouteKeys[^1]);
-        if (lastEnd is not null)
+        foreach (var routeKey in createdRouteKeys)
         {
-            lastEnd.IsEndStop = true;
+            var end = ResolveEndStop(editor, routeKey);
+            if (end is not null)
+            {
+                end.IsEndStop = true;
+            }
         }
 
         return linked;
@@ -481,6 +531,15 @@ public static class UmlaufImportPlanner
             if (!RouteScheduleTimeCalculator.TryParseTime(trip.StartTime, out _))
             {
                 error = $"Fahrt {i + 1}: ungültige Startzeit.";
+                return false;
+            }
+
+            if (request.IsReplacementSchedule &&
+                (trip.PreparedStops is not { Count: >= 2 } ||
+                 trip.PreparedStops.Any(stop => !DutyTemplateCalculator.ParseMinutes(stop.Time).HasValue) ||
+                 !DutyTemplateBusTrips.HasOrderedTimes(trip.PreparedStops.Select(stop => stop.Time))))
+            {
+                error = $"Fahrt {i + 1}: Bitte mindestens zwei Halte mit vollständigen, aufsteigenden Zeiten angeben.";
                 return false;
             }
 
@@ -1985,7 +2044,7 @@ public static class UmlaufImportPlanner
     private static bool IsUnplannedMajorHubInSpan(string? stopName, IReadOnlyList<string> planHints)
     {
         var tokens = TokenizeStopHint(stopName);
-        if (!tokens.Contains("hauptbahnhof", StringComparer.Ordinal))
+        if (stopName is null || !tokens.Contains("hauptbahnhof", StringComparer.Ordinal))
         {
             return false;
         }
@@ -1996,7 +2055,7 @@ public static class UmlaufImportPlanner
     private static bool IsUnplannedTerminusBeyondPlan(string? stopName, IReadOnlyList<string> planHints)
     {
         var tokens = TokenizeStopHint(stopName);
-        if (tokens.Count == 0)
+        if (stopName is null || tokens.Count == 0)
         {
             return false;
         }
@@ -3594,6 +3653,7 @@ public static class UmlaufImportPlanner
         string lineCourse,
         string requestedTripNumber,
         IReadOnlyCollection<DutyOperatingDay> operatingDays,
+        RouteSchoolHolidayMode schoolHolidayMode,
         ISet<string> reservedTripKeys,
         out bool suffixUsed)
     {
@@ -3614,7 +3674,7 @@ public static class UmlaufImportPlanner
                 continue;
             }
 
-            var reserveKey = BuildTripReserveKey(lineCourse, candidate, operatingDays);
+            var reserveKey = BuildTripReserveKey(lineCourse, candidate, operatingDays, schoolHolidayMode);
             if (reservedTripKeys.Contains(reserveKey))
             {
                 continue;
@@ -3629,7 +3689,9 @@ public static class UmlaufImportPlanner
                     operatingDays,
                     null,
                     editor.RouteOperatingDatesByRoute,
-                    null))
+                    null,
+                    editor.RouteSchoolHolidayByRoute,
+                    schoolHolidayMode))
             {
                 continue;
             }
@@ -3652,6 +3714,9 @@ public static class UmlaufImportPlanner
         return request.OperatingDays?.Distinct().ToList() ?? [];
     }
 
+    private static RouteSchoolHolidayMode ResolveSchoolHolidayMode(Request request, TripSpec trip) =>
+        trip.SchoolHolidayMode ?? request.SchoolHolidayMode;
+
     private static string StripNumericSuffix(string tripNumber)
     {
         var idx = tripNumber.LastIndexOf('-');
@@ -3667,12 +3732,13 @@ public static class UmlaufImportPlanner
     private static string BuildTripReserveKey(
         string lineCourse,
         string tripNumber,
-        IReadOnlyCollection<DutyOperatingDay> operatingDays)
+        IReadOnlyCollection<DutyOperatingDay> operatingDays,
+        RouteSchoolHolidayMode schoolHolidayMode)
     {
         var daysPart = string.Join(
             ",",
             operatingDays.Distinct().OrderBy(d => (int)d).Select(d => ((int)d).ToString()));
-        return $"{RouteDisplayHelper.NormalizeLineCourse(lineCourse)}|{RouteDisplayHelper.NormalizeTripNumber(tripNumber)}|{daysPart}";
+        return $"{RouteDisplayHelper.NormalizeLineCourse(lineCourse)}|{RouteDisplayHelper.NormalizeTripNumber(tripNumber)}|{daysPart}|{(int)schoolHolidayMode}";
     }
 
     private static string ResolveTemplateKey(Request request, TripSpec trip)

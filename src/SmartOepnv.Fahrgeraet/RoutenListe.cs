@@ -126,8 +126,31 @@ internal static class RoutenListe
         }
 
         var verkehr = paket.GetRouteOperatingDays(route);
-        return RouteOperatingDaysEditor.EffectiveDaySet(verkehr)
-            .Contains(DutyOperatingDayHelper.FromDate(tag));
+        if (!RouteOperatingDaysEditor.EffectiveDaySet(verkehr)
+                .Contains(DutyOperatingDayHelper.FromDate(tag)))
+        {
+            return false;
+        }
+
+        return SchoolHolidayPasst(paket, route, tag);
+    }
+
+    private static bool SchoolHolidayPasst(EditableRoutePackage paket, string route, DateOnly tag)
+    {
+        var mode = paket.GetRouteSchoolHolidayMode(route);
+        if (mode == RouteSchoolHolidayMode.Always)
+        {
+            return true;
+        }
+
+        if (paket.NrwSchoolHolidays.Count == 0)
+        {
+            // Ohne Ferienkalender bleiben Ferienfahrten unsichtbar, der übrige Plan nicht.
+            return mode != RouteSchoolHolidayMode.OnlySchoolHolidays;
+        }
+
+        var ferien = NrwSchoolHolidayStore.IsSchoolHoliday(tag, paket.NrwSchoolHolidays);
+        return RouteSchoolHolidayModeText.Applies(mode, ferien);
     }
 
     public static bool GleicheLinie(string route, string linie)

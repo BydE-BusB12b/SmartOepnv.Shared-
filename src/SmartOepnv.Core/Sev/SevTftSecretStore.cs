@@ -25,7 +25,7 @@ public sealed class SevTftSecretStore
 
     public string? LoadToken()
     {
-        if (!File.Exists(_path))
+        if (!OperatingSystem.IsWindows() || !File.Exists(_path))
         {
             return null;
         }
@@ -55,6 +55,9 @@ public sealed class SevTftSecretStore
 
             return;
         }
+
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("SEV-TFT token encryption requires Windows DPAPI.");
 
         var directory = Path.GetDirectoryName(_path);
         if (!string.IsNullOrEmpty(directory))

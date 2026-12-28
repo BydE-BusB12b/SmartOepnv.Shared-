@@ -110,7 +110,9 @@
                                         Command="{Binding SaveChangesCommand}"
                                         Style="{StaticResource VehicleMgmtSaveButtonStyle}"
                                         Padding="12,4" />
-                                <Button Content="Einstellungen senden"
+                                <Button Content="Tablet steuern" Command="{Binding ConfigureTabletCommand}"
+                                        Visibility="{Binding Visibility, ElementName=KomRemoteSettingsButton}" Padding="10,4" Margin="4,0" />
+                                <Button x:Name="KomRemoteSettingsButton" Content="Einstellungen senden"
                                         Command="{Binding SendRemoteSettingsCommand}"
                                         Style="{StaticResource MaterialDesignRaisedButton}"
                                         Foreground="White"
@@ -228,9 +230,43 @@
                                                  VerticalContentAlignment="Center"
                                                  Padding="6,4" />
 
-                                        <TextBlock Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2"
-                                                   Text="Nur Planer"
+                                        <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,4,0,8">
+<TextBlock Text="ZBL-Rufnummer (leer = Tablet-Vorgabe)" />
+<TextBox Text="{Binding ZblPhone, UpdateSourceTrigger=PropertyChanged}" />
+<TextBlock Text="Hauptgeräte für Dropbox (mit ; trennen, leer = Tablet-Vorgabe)" TextWrapping="Wrap" />
+<TextBox Text="{Binding MainPhones, UpdateSourceTrigger=PropertyChanged}" />
+<TextBlock Text="Weitere Einstellungen aus Vorlage" />
+<ComboBox x:Name="KomTemplate" ItemsSource="{Binding DataContext.KomTemplates, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+<Button Content="Vorlage übernehmen" Command="{Binding DataContext.ApplyKomTemplateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding SelectedItem, ElementName=KomTemplate}" />
+<TextBlock Text="KOM-Nummer" Margin="0,5,0,2" /><TextBox Text="{Binding KomNumber, UpdateSourceTrigger=PropertyChanged}" />
+<TextBlock Text="Außenanzeige" Margin="0,5,0,2" /><ComboBox SelectedValuePath="Content" SelectedValue="{Binding OutsideProtocol, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"><ComboBoxItem Content="DS021T" />
+<ComboBoxItem Content="DS021 Testversion" />
+<ComboBoxItem Content="DS021 Test 2" />
+<ComboBoxItem Content="DS021 Test 3" />
+<ComboBoxItem Content="DS021" />
+<ComboBoxItem Content="DS021neu" />
+<ComboBoxItem Content="FMA-S1" />
+<ComboBoxItem Content="DS003a_Krefeld" />
+<ComboBoxItem Content="DS003a_UESTRA" />
+<ComboBoxItem Content="DS003" />
+<ComboBoxItem Content="Zielnummer" />
+<ComboBoxItem Content="IBIS-IP" />
+<ComboBoxItem Content="Mobitec" /></ComboBox>
+<TextBlock Text="Innenanzeige" Margin="0,5,0,2" /><ComboBox SelectedValuePath="Content" SelectedValue="{Binding InsideProtocol, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"><ComboBoxItem Content="DS009" />
+<ComboBoxItem Content="DS003C" />
+<ComboBoxItem Content="TFT_SWS" />
+<ComboBoxItem Content="BUSTEC" />
+<ComboBoxItem Content="ANNAX" />
+<ComboBoxItem Content="GORBA" />
+<ComboBoxItem Content="ALT" />
+<ComboBoxItem Content="LAWO" /></ComboBox>
+<TextBlock Text="Verbindung außen" Margin="0,5,0,2" /><ComboBox SelectedValuePath="Content" SelectedValue="{Binding OutsideTransport, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"><ComboBoxItem Content="usb" />
+<ComboBoxItem Content="wlan" /></ComboBox>
+<TextBlock Text="Verbindung innen" Margin="0,5,0,2" /><ComboBox SelectedValuePath="Content" SelectedValue="{Binding InsideTransport, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"><ComboBoxItem Content="usb" />
+<ComboBoxItem Content="wlan" /></ComboBox>
+<TextBlock Text="Nur Planer"
                                                    FontWeight="SemiBold" Opacity="0.85" FontSize="13" Margin="0,4,0,6" />
+                                        </StackPanel>
 
                                         <TextBlock Grid.Row="4" Grid.Column="0" Text="Fahrzeugtyp:"
                                                    VerticalAlignment="Center" Margin="0,0,10,5" Opacity="0.9" FontSize="12" />

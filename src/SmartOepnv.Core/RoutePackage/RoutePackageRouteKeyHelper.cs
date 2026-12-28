@@ -80,14 +80,14 @@ public static class RoutePackageRouteKeyHelper
             return sameSchedule;
         }
 
-        var requestVerkehr = RouteDisplayHelper.GetVerkehrLabel(trimmed);
-        if (!string.IsNullOrEmpty(requestVerkehr))
+        var requestVariant = RouteDisplayHelper.HasScheduleVariantSuffix(trimmed);
+        if (requestVariant)
         {
-            // Andere Tagesvariante oder gemeinsamer Legacy-Bucket – nicht automatisch teilen.
+            // Andere Tages- oder Ferienvariante oder gemeinsamer Legacy-Bucket – nicht automatisch teilen.
             var daySpecificKeys = stopsByRoute.Keys
                 .Where(key =>
                     RouteDisplayHelper.RouteKeysMatch(key, trimmed) &&
-                    !string.IsNullOrEmpty(RouteDisplayHelper.GetVerkehrLabel(key)))
+                    RouteDisplayHelper.HasScheduleVariantSuffix(key))
                 .ToList();
             if (daySpecificKeys.Count > 0)
             {
@@ -103,7 +103,7 @@ public static class RoutePackageRouteKeyHelper
 
             var legacy = stopsByRoute.Keys.FirstOrDefault(key =>
                 RouteDisplayHelper.RouteKeysMatch(key, trimmed) &&
-                string.IsNullOrEmpty(RouteDisplayHelper.GetVerkehrLabel(key)));
+                !RouteDisplayHelper.HasScheduleVariantSuffix(key));
             return legacy;
         }
 
@@ -126,8 +126,7 @@ public static class RoutePackageRouteKeyHelper
     /// <summary>True, wenn <paramref name="storageKey"/> ein gemeinsamer Legacy-Bucket für eine Tagesvariante ist.</summary>
     public static bool IsLegacySharedStopBucket(string requestRouteKey, string storageKey)
     {
-        var requestVerkehr = RouteDisplayHelper.GetVerkehrLabel(requestRouteKey);
-        if (string.IsNullOrEmpty(requestVerkehr))
+        if (!RouteDisplayHelper.HasScheduleVariantSuffix(requestRouteKey))
         {
             return false;
         }

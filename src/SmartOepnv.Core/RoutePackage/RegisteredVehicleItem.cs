@@ -44,6 +44,20 @@ public sealed class RegisteredVehicleItem : INotifyPropertyChanged
         }
     }
 
+    public string KomNumber { get; set; } = string.Empty;
+    
+public string OutsideProtocol { get; set; } = string.Empty;
+    
+public string InsideProtocol { get; set; } = string.Empty;
+    
+public string OutsideTransport { get; set; } = string.Empty;
+    
+public string InsideTransport { get; set; } = string.Empty;
+    public string ZblPhone { get; set; } = string.Empty;
+    
+public string MainPhones { get; set; } = string.Empty;
+    
+public string KomSettings { get; set; } = string.Empty;
     public string PersonnelNumber { get; set; } = string.Empty;
     public string Password { get; set; } = string.Empty;
     public string LicenseExpiry { get; set; } = string.Empty;

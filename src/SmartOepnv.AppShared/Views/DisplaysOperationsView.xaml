@@ -971,50 +971,61 @@
 
                             <WrapPanel Grid.Row="2">
                                 <Button Content="+ DS021T"
+                                        Visibility="{Binding ShowDs021tActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding AddOutsideProgramDs021tCommand}"
                                         Style="{StaticResource MaterialDesignRaisedButton}"
                                         Margin="0,0,8,6" />
                                 <Button Content="+ DS021neu"
+                                        Visibility="{Binding ShowDs021NeuActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding AddOutsideProgramDs021NeuCommand}"
                                         Style="{StaticResource MaterialDesignRaisedButton}"
                                         Margin="0,0,8,6" />
                                 <Button Content="+ FMA-S1"
+                                        Visibility="{Binding ShowFmaS1Actions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding AddOutsideProgramFmaS1Command}"
                                         Style="{StaticResource MaterialDesignRaisedButton}"
                                         Margin="0,0,8,6" />
                                 <Button Content="+ DS003a Krefeld"
+                                        Visibility="{Binding ShowKrefeldActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding AddOutsideProgramKrefeldCommand}"
                                         Style="{StaticResource MaterialDesignRaisedButton}"
                                         Margin="0,0,8,6" />
                                 <Button Content="+ DS003"
+                                        Visibility="{Binding ShowDs003Actions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding AddOutsideProgramZielnummerCommand}"
                                         Style="{StaticResource MaterialDesignRaisedButton}"
                                         Margin="0,0,8,6"
                                         ToolTip="IBIS DS003: nur Zielnummer z001… (wie IBISUtility)" />
                                 <Button Content="+ Mobitec"
+                                        Visibility="{Binding ShowMobitecActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding AddOutsideProgramMobitecCommand}"
                                         Style="{StaticResource MaterialDesignRaisedButton}"
                                         Margin="0,0,8,6" />
                                 <Button Content="+ Mobitec Danke/Smile"
+                                        Visibility="{Binding ShowMobitecActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding AddOutsideProgramMobitecSmileCommand}"
                                         Style="{StaticResource MaterialDesignRaisedButton}"
                                         Margin="0,0,8,6"
                                         ToolTip="Mobitec-Smile wie DS021T-Danke (Verspätungsanzeigen-Klick)" />
                                 <Button Content="Mobitec OUT importieren"
+                                        Visibility="{Binding ShowMobitecActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding ImportMobitecOutCommand}"
                                         Style="{StaticResource MaterialDesignOutlinedButton}"
                                         Margin="0,0,8,6"
                                         ToolTip="ZEdit32 TRANS.OUT / *.out einlesen und als Mobitec-Ziele in die Anzeigenliste übernehmen" />
                                 <Button Content="Grafiktool öffnen"
+                                        Visibility="{Binding ShowMobitecActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding OpenMobitecGraphicToolCommand}"
                                         Style="{StaticResource MaterialDesignOutlinedButton}"
                                         Margin="0,0,8,6"
                                         ToolTip="Zeichenfeld für Front 128×16, Seite 120×16 und Linie 28×16. Legt ein neues Mobitec-Ziel an oder übernimmt die Grafik ins ausgewählte." />
                                 <Button Content="Auswahl löschen"
+                                        Visibility="{Binding ShowAllProtocolActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding RemoveOutsideProgramCommand}"
                                         Style="{StaticResource MaterialDesignOutlinedButton}"
                                         Margin="0,0,8,6" />
                                 <Button Content="Alle in ITCS-Liste"
+                                        Visibility="{Binding ShowAllProtocolActions, Converter={StaticResource BoolToVis}}"
                                         Command="{Binding EnableAllInItcsListCommand}"
                                         Style="{StaticResource MaterialDesignOutlinedButton}"
                                         Margin="0,0,8,6" />

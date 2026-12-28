@@ -684,9 +684,12 @@ public static class RouteChainPlanner
 
     private static string? TryResolveNextScheduledRoute(
         EditableRoutePackage editor,
-        string contextRouteKey,
+        string? contextRouteKey,
         IReadOnlyList<string> candidates)
     {
+        if (string.IsNullOrWhiteSpace(contextRouteKey))
+            return null;
+
         var contextStops = editor.GetStops(contextRouteKey).Where(stop => !stop.IsWaypoint).ToList();
         var contextEnd = TryGetRouteEndTime(contextStops) ?? TryGetRouteStartTime(contextStops);
         if (!contextEnd.HasValue)

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using SmartOepnv.Core;
+using SmartOepnv.Core.Dienstvorlagen;
 using SmartOepnv.Core.RoutePath;
 
 namespace SmartOepnv.Core.RoutePackage;
@@ -106,9 +107,11 @@ public static class GpsAnsagenRouteExportSync
             SpecialAnnouncementsEditor.SyncToRootFromTemplates(root, package.AnnouncementTemplates, workspace);
         }
 
-        RouteOperatingDaysEditor.SaveToRoot(root, packageRoutes, package.RouteOperatingDaysByRoute);
+        RouteOperatingDaysEditor.SaveToRoot(root, ScheduleRouteKeys(package, packageRoutes), package.RouteOperatingDaysByRoute);
         RouteDateRangeEditor.SaveToRoot(root, packageRoutes, package.RouteDateRangesByRoute);
         RouteOperatingDatesEditor.SaveToRoot(root, packageRoutes, package.RouteOperatingDatesByRoute);
+        RouteSchoolHolidayEditor.SaveToRoot(root, ScheduleRouteKeys(package, packageRoutes), package.RouteSchoolHolidayByRoute);
+        WriteSchoolHolidays(root, package);
         RouteInteriorDisplayDestinationEditor.SaveToRoot(
             root,
             packageRoutes,
@@ -121,7 +124,31 @@ public static class GpsAnsagenRouteExportSync
         RouteChainIdentityEditor.SaveToRoot(root, packageRoutes, package.RouteChainIdentitiesByRoute);
         RouteItcsRouteListEditor.SaveToRoot(root, packageRoutes, package.RoutesExcludedFromItcsRouteList);
         RouteMainDeviceOnlyEditor.SaveToRoot(root, packageRoutes, package.RoutesMainDeviceOnly);
+        package.Trunks.Save(root, packageRoutes);
         AutoScheduleSourceRouteEditor.SaveToRoot(root, packageRoutes, package.AutoScheduleSourceByRoute);
+        ExpandScheduleVariantsForVehicle(root, package);
+    }
+
+    private static IEnumerable<string> ScheduleRouteKeys(EditableRoutePackage package, IEnumerable<string> packageRoutes) =>
+        package.RouteNames.Concat(packageRoutes);
+
+    private static void WriteSchoolHolidays(JsonObject root, EditableRoutePackage package)
+    {
+        var stored = NrwSchoolHolidayStore.Load();
+        if (stored.Periods.Count > 0)
+        {
+            NrwSchoolHolidayStore.WriteToRoot(root, stored);
+            return;
+        }
+
+        if (package.NrwSchoolHolidays.Count == 0)
+        {
+            return;
+        }
+
+        NrwSchoolHolidayStore.WriteToRoot(
+            root,
+            new NrwSchoolHolidaySnapshot { Periods = package.NrwSchoolHolidays.ToList() });
     }
 
     private static void SyncEndStopAnnouncementMetadata(
@@ -496,6 +523,15 @@ public static class GpsAnsagenRouteExportSync
 
     private static IEnumerable<RouteStopItem> ResolveStopsForExport(EditableRoutePackage package, string canonical)
     {
+        // Der Verteilungsschlüssel ohne Verkehrstage kann noch eine ältere Kopie enthalten.
+        // Bei genau einer aktiven Variante ausschließlich deren aktuellen Verlauf exportieren.
+        var matches = package.RouteNames.Where(key => RouteDisplayHelper.RouteKeysMatch(key, canonical))
+            .Take(2).ToList();
+        if (matches.Count == 1)
+        {
+            return package.GetStops(matches[0]);
+        }
+
         var stops = package.GetStops(canonical);
         if (stops.Count > 0)
         {
@@ -631,9 +667,11 @@ public static class GpsAnsagenRouteExportSync
         RoutePackagePhoneMetadata.SyncStringKeyedRouteBlocks(root, "routeOfflineGuidance", packageRoutes);
         RoutePathDraftRepository.NormalizeDraftKeysToCanonical(root);
         RoutePackagePhoneMetadata.SyncStringKeyedRouteBlocks(root, "routePathDrafts", packageRoutes);
-        RouteOperatingDaysEditor.SaveToRoot(root, packageRoutes, package.RouteOperatingDaysByRoute);
+        RouteOperatingDaysEditor.SaveToRoot(root, ScheduleRouteKeys(package, packageRoutes), package.RouteOperatingDaysByRoute);
         RouteDateRangeEditor.SaveToRoot(root, packageRoutes, package.RouteDateRangesByRoute);
         RouteOperatingDatesEditor.SaveToRoot(root, packageRoutes, package.RouteOperatingDatesByRoute);
+        RouteSchoolHolidayEditor.SaveToRoot(root, ScheduleRouteKeys(package, packageRoutes), package.RouteSchoolHolidayByRoute);
+        WriteSchoolHolidays(root, package);
         RouteInteriorDisplayDestinationEditor.SaveToRoot(
             root,
             packageRoutes,
@@ -647,6 +685,7 @@ public static class GpsAnsagenRouteExportSync
         RouteChainIdentityEditor.SaveToRoot(root, packageRoutes, package.RouteChainIdentitiesByRoute);
         RouteItcsRouteListEditor.SaveToRoot(root, packageRoutes, package.RoutesExcludedFromItcsRouteList);
         RouteMainDeviceOnlyEditor.SaveToRoot(root, packageRoutes, package.RoutesMainDeviceOnly);
+        package.Trunks.Save(root, packageRoutes);
         AutoScheduleSourceRouteEditor.SaveToRoot(root, packageRoutes, package.AutoScheduleSourceByRoute);
         SyncLiteVehiclePhoneMetadata(package, root);
         SyncTicketingToRoot(package, root);
@@ -659,6 +698,7 @@ public static class GpsAnsagenRouteExportSync
         ManagedAnnouncementTemplateEditor.SaveToRoot(root, package.AnnouncementTemplates);
         SyncStartStopGreetingMetadata(package, root, workspace);
         SyncEndStopAnnouncementMetadata(package, root, workspace);
+        ExpandScheduleVariantsForVehicle(root, package);
     }
 
     private static void SyncLiteVehiclePhoneMetadata(EditableRoutePackage package, JsonObject root)
@@ -793,6 +833,118 @@ public static class GpsAnsagenRouteExportSync
         if (includeEmbeddedSounds)
         {
             SyncEmbeddedSoundsForRoutes(package, root, routesToExport, workspace);
+        }
+
+        ExpandScheduleVariantsForVehicle(root, package);
+    }
+
+    /// <summary>
+    /// Ferien- und Tagesvarianten derselben Fahrt bleiben auf dem Fahrzeug getrennte Routen.
+    /// Ohne diese Aufteilung würde der kanonische Export beide Pläne zu einer Fahrt zusammenlegen.
+    /// </summary>
+    private static void ExpandScheduleVariantsForVehicle(JsonObject root, EditableRoutePackage package)
+    {
+        if (root["lineCourseRoutes"] is not JsonObject lineCourseRoutes)
+        {
+            return;
+        }
+
+        var groups = package.RouteNames
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .GroupBy(RouteDisplayHelper.ToCanonicalRouteKey, StringComparer.OrdinalIgnoreCase);
+
+        var stops = root["routeStops"] as JsonObject;
+        foreach (var group in groups)
+        {
+            var variants = group
+                .Distinct(StringComparer.Ordinal)
+                .Where(name =>
+                    RouteDisplayHelper.HasScheduleVariantSuffix(name) ||
+                    package.GetRouteSchoolHolidayMode(name) != RouteSchoolHolidayMode.Always)
+                .ToList();
+            if (variants.Count == 0)
+            {
+                continue;
+            }
+
+            var sample = RouteDisplayHelper.Parse(group.Key);
+            var lineCourse = RouteDisplayHelper.NormalizeLineCourse(sample.LineCourse);
+            if (string.IsNullOrEmpty(lineCourse) || lineCourseRoutes[lineCourse] is not JsonArray routes)
+            {
+                continue;
+            }
+
+            for (var i = routes.Count - 1; i >= 0; i--)
+            {
+                if (routes[i] is not JsonObject routeObj)
+                {
+                    continue;
+                }
+
+                var existing = RouteDisplayHelper.ToCanonicalRouteKey(
+                    RouteDisplayHelper.ToDisplayString(new RouteDefinition(
+                        routeObj["name"]?.GetValue<string>() ?? string.Empty,
+                        routeObj["lineCourse"]?.GetValue<string>() ?? string.Empty,
+                        routeObj["tripNumber"]?.GetValue<string>() ?? string.Empty,
+                        routeObj["passengerDisplayLine"]?.GetValue<string>() ?? string.Empty)));
+                if (string.Equals(existing, group.Key, StringComparison.OrdinalIgnoreCase))
+                {
+                    routes.RemoveAt(i);
+                }
+            }
+
+            foreach (var variant in variants.OrderBy(name => name, StringComparer.OrdinalIgnoreCase))
+            {
+                var parsed = RouteDisplayHelper.Parse(variant);
+                var routeObj = new JsonObject
+                {
+                    ["name"] = parsed.Name.Trim(),
+                    ["lineCourse"] = RouteDisplayHelper.NormalizeLineCourse(parsed.LineCourse),
+                    ["tripNumber"] = RouteDisplayHelper.NormalizeTripNumber(parsed.TripNumber)
+                };
+                var passenger = (parsed.PassengerDisplayLine ?? string.Empty).Trim();
+                if (passenger.Length > 0)
+                {
+                    routeObj["passengerDisplayLine"] = passenger;
+                }
+
+                var days = package.GetRouteOperatingDays(variant);
+                if (!RouteOperatingDaysEditor.IsConfiguredForAllDays(days))
+                {
+                    routeObj["operatingDaysLabel"] = DutyOperatingDayHelper.FormatDisplay(days);
+                }
+
+                var holidayLabel = RouteSchoolHolidayModeText.DisplayLabel(package.GetRouteSchoolHolidayMode(variant));
+                if (holidayLabel.Length > 0)
+                {
+                    routeObj["schoolHolidayLabel"] = holidayLabel;
+                }
+
+                routes.Add(routeObj);
+
+                if (stops is null)
+                {
+                    continue;
+                }
+
+                var variantStops = package.GetStops(variant);
+                if (variantStops.Count == 0)
+                {
+                    continue;
+                }
+
+                var displayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(
+                    parsed,
+                    days,
+                    package.GetRouteSchoolHolidayMode(variant));
+                var stopsArray = new JsonArray();
+                foreach (var stop in variantStops)
+                {
+                    stopsArray.Add(GpsAnsagenStopJson.Write(stop, displayKey));
+                }
+
+                stops[displayKey] = stopsArray;
+            }
         }
     }
 

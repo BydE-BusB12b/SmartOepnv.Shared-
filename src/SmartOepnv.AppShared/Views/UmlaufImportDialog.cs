@@ -10,6 +10,7 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using SmartOepnv.AppShared.Helpers;
+using SmartOepnv.AppShared.Services;
 using SmartOepnv.AppShared.ViewModels;
 using SmartOepnv.Core.Dienstvorlagen;
 using SmartOepnv.Core.RoutePackage;
@@ -17,7 +18,7 @@ using SmartOepnv.Core.RoutePackage;
 namespace SmartOepnv.AppShared.Views;
 
 /// <summary>
-/// Umlaufkarte aus PDF laden, Fahrten als editierbare Karten im Ablauf anzeigen, dann importieren.
+/// Umlaufkarte oder Ersatzfahrplan laden und die Fahrten vor dem Import anzeigen.
 /// </summary>
 public sealed class UmlaufImportDialog : Window
 {
@@ -42,7 +43,10 @@ public sealed class UmlaufImportDialog : Window
     private readonly TextBox _defaultLineCourseBox;
     private readonly CheckBox _linkRouteChangesBox;
     private readonly List<CheckBox> _operatingDayChecks = [];
+    private readonly CheckBox _defaultHolidayOnlyCheck;
+    private readonly CheckBox _defaultHolidayOutsideCheck;
     private readonly Dictionary<TripCardModel, List<CheckBox>> _tripDayChecks = new();
+    private readonly Dictionary<TripCardModel, (CheckBox Only, CheckBox Outside)> _tripHolidayChecks = new();
     private readonly Dictionary<string, string> _templateGuessCache = new(StringComparer.Ordinal);
     private readonly string? _initialRouteKey;
     private readonly Border _loadingOverlay;
@@ -55,6 +59,8 @@ public sealed class UmlaufImportDialog : Window
     private bool _isRebuildingCards;
     private bool _isLoadingPdf;
     private bool _suppressTripCollectionRebuild;
+    private bool _replacementSchedule;
+    private DateOnly? _replacementServiceDate;
 
     public string? CreatedFirstRouteKey { get; private set; }
     public int CreatedCount { get; private set; }
@@ -103,7 +109,7 @@ public sealed class UmlaufImportDialog : Window
         });
         header.Children.Add(new TextBlock
         {
-            Text = "PDF der Umlaufkarte wählen → erkannte Fahrten prüfen/korrigieren → Importieren. " +
+            Text = "Umlaufkarte oder Ersatzfahrplan wählen → erkannte Fahrten prüfen → Importieren. " +
                    "Jede Karte = eine Route im Ablauf.",
             Foreground = new SolidColorBrush(Color.FromRgb(0xBB, 0xDE, 0xFB)),
             FontSize = 12,
@@ -117,14 +123,14 @@ public sealed class UmlaufImportDialog : Window
         pdfRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _pdfPathText = new TextBlock
         {
-            Text = "Keine PDF gewählt",
+            Text = "Keine Datei gewählt",
             Foreground = UiTheme.ForegroundBrush,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         Grid.SetColumn(_pdfPathText, 0);
         pdfRow.Children.Add(_pdfPathText);
-        _pickPdfButton = MakeAccentButton("PDF auswählen…");
+        _pickPdfButton = MakeAccentButton("Datei auswählen…");
         _pickPdfButton.Margin = new Thickness(12, 0, 0, 0);
         _pickPdfButton.Click += (_, _) => PickAndLoadPdf();
         Grid.SetColumn(_pickPdfButton, 1);
@@ -206,22 +212,28 @@ public sealed class UmlaufImportDialog : Window
         {
             var days = GetDefaultOperatingDays();
             var daySet = days.ToHashSet();
+            var holidayMode = GetDefaultSchoolHolidayMode();
             foreach (var trip in _trips)
             {
                 trip.SetOperatingDays(days);
-                if (!_tripDayChecks.TryGetValue(trip, out var checks))
+                trip.SchoolHolidayMode = holidayMode;
+                if (_tripDayChecks.TryGetValue(trip, out var checks))
                 {
-                    continue;
+                    foreach (var check in checks)
+                    {
+                        if (check.Tag is not DutyOperatingDay day || check.IsChecked == daySet.Contains(day))
+                        {
+                            continue;
+                        }
+
+                        check.IsChecked = daySet.Contains(day);
+                    }
                 }
 
-                foreach (var check in checks)
+                if (_tripHolidayChecks.TryGetValue(trip, out var holidayChecks))
                 {
-                    if (check.Tag is not DutyOperatingDay day || check.IsChecked == daySet.Contains(day))
-                    {
-                        continue;
-                    }
-
-                    check.IsChecked = daySet.Contains(day);
+                    holidayChecks.Only.IsChecked = holidayMode == RouteSchoolHolidayMode.OnlySchoolHolidays;
+                    holidayChecks.Outside.IsChecked = holidayMode == RouteSchoolHolidayMode.OnlyOutsideSchoolHolidays;
                 }
             }
         };
@@ -247,6 +259,24 @@ public sealed class UmlaufImportDialog : Window
         daysRow.Children.Add(dayWrap);
         header.Children.Add(daysRow);
 
+        header.Children.Add(MakeLabel("Schulferien (für neue Fahrten)"));
+        var holidayRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+        _defaultHolidayOnlyCheck = MakeHolidayCheck("Nur in den Schulferien");
+        _defaultHolidayOutsideCheck = MakeHolidayCheck("Nur außerhalb der Schulferien");
+        BindExclusiveHolidayChecks(_defaultHolidayOnlyCheck, _defaultHolidayOutsideCheck);
+        holidayRow.Children.Add(_defaultHolidayOnlyCheck);
+        holidayRow.Children.Add(_defaultHolidayOutsideCheck);
+        header.Children.Add(holidayRow);
+        header.Children.Add(new TextBlock
+        {
+            Text = "Nichts angeklickt: der Plan gilt an dem Verkehrstag immer. „Auf alle“ übernimmt Verkehrstage und Ferien.",
+            Foreground = LabelForeground,
+            Opacity = 0.75,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+
         _linkRouteChangesBox = new CheckBox
         {
             Content = "Routenwechsel verknüpfen",
@@ -254,7 +284,7 @@ public sealed class UmlaufImportDialog : Window
             Foreground = LabelForeground,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 12, 0),
-            ToolTip = "Routenwechsel automatisch verknüpfen (Reihenfolge der Fahrten)"
+            ToolTip = "Bei Ersatzfahrplänen muss die Folgefahrt am Ankunftsbahnhof und frühestens zur Ankunftszeit starten."
         };
         _linkRouteChangesBox.Checked += (_, _) => RebuildTripCards();
         _linkRouteChangesBox.Unchecked += (_, _) => RebuildTripCards();
@@ -429,6 +459,7 @@ public sealed class UmlaufImportDialog : Window
 
         _isRebuildingCards = true;
         _tripDayChecks.Clear();
+        _tripHolidayChecks.Clear();
         try
         {
             if (resyncTemplateStops)
@@ -451,7 +482,7 @@ public sealed class UmlaufImportDialog : Window
             {
                 panel.Children.Add(new TextBlock
                 {
-                    Text = "Noch keine Fahrten. PDF laden oder „+ Fahrt“.",
+                    Text = "Noch keine Fahrten. Datei laden oder „+ Fahrt“.",
                     Foreground = new SolidColorBrush(Color.FromRgb(0xBB, 0xDE, 0xFB)),
                     Margin = new Thickness(0, 12, 0, 0)
                 });
@@ -635,6 +666,33 @@ public sealed class UmlaufImportDialog : Window
         _tripDayChecks[trip] = dayChecks;
         root.Children.Add(dayWrap);
 
+        var holidayWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var onlyHoliday = MakeHolidayCheck("Nur in den Schulferien");
+        var outsideHoliday = MakeHolidayCheck("Nur außerhalb der Schulferien");
+        onlyHoliday.IsChecked = trip.SchoolHolidayMode == RouteSchoolHolidayMode.OnlySchoolHolidays;
+        outsideHoliday.IsChecked = trip.SchoolHolidayMode == RouteSchoolHolidayMode.OnlyOutsideSchoolHolidays;
+        BindExclusiveHolidayChecks(onlyHoliday, outsideHoliday);
+        onlyHoliday.Checked += (_, _) => trip.SchoolHolidayMode = RouteSchoolHolidayMode.OnlySchoolHolidays;
+        onlyHoliday.Unchecked += (_, _) =>
+        {
+            if (outsideHoliday.IsChecked != true)
+            {
+                trip.SchoolHolidayMode = RouteSchoolHolidayMode.Always;
+            }
+        };
+        outsideHoliday.Checked += (_, _) => trip.SchoolHolidayMode = RouteSchoolHolidayMode.OnlyOutsideSchoolHolidays;
+        outsideHoliday.Unchecked += (_, _) =>
+        {
+            if (onlyHoliday.IsChecked != true)
+            {
+                trip.SchoolHolidayMode = RouteSchoolHolidayMode.Always;
+            }
+        };
+        holidayWrap.Children.Add(onlyHoliday);
+        holidayWrap.Children.Add(outsideHoliday);
+        _tripHolidayChecks[trip] = (onlyHoliday, outsideHoliday);
+        root.Children.Add(holidayWrap);
+
         // Richtung + Vorlage
         var row1 = CreateFieldRow();
         var dirBox = MakeDarkComboBox();
@@ -765,7 +823,7 @@ public sealed class UmlaufImportDialog : Window
         if (!string.IsNullOrWhiteSpace(trip.StartStopHint) || !string.IsNullOrWhiteSpace(trip.EndStopHint))
         {
             parts.Add(
-                $"PDF-Abschnitt: {trip.StartStopHint ?? "?"} → {trip.EndStopHint ?? "?"}");
+                $"{trip.StartStopHint} → {trip.EndStopHint}");
         }
         else if (!string.IsNullOrWhiteSpace(trip.SectionHint))
         {
@@ -776,20 +834,29 @@ public sealed class UmlaufImportDialog : Window
         return string.Join(" · ", parts);
     }
 
-    private string? FormatRouteChangeHint(int tripIndex)
+    private int FindNextTripIndex(int tripIndex)
     {
-        if (_linkRouteChangesBox.IsChecked != true)
+        if (_linkRouteChangesBox.IsChecked != true || tripIndex < 0)
         {
-            return null;
+            return -1;
         }
 
-        if (tripIndex >= _trips.Count - 1)
+        if (!_replacementSchedule)
         {
-            return null;
+            return tripIndex + 1 < _trips.Count ? tripIndex + 1 : -1;
         }
 
-        var next = _trips[tripIndex + 1];
-        return $"Routenwechsel → Fahrt {tripIndex + 2}: {FormatTripLinkLabel(next)}";
+        var times = _trips.Select(trip => new DutyTemplateImportRow
+        {
+            FromTime = trip.StartTime,
+            ToTime = trip.EndTime,
+            FromStation = ResolveReplacementStation(trip.Stops.FirstOrDefault(), trip.ReplacementSource?.FromStop,
+                trip.ReplacementSource?.FromStation) ?? string.Empty,
+            ToStation = ResolveReplacementStation(trip.Stops.LastOrDefault(), trip.ReplacementSource?.ToStop,
+                trip.ReplacementSource?.ToStation) ?? string.Empty
+        }).ToList();
+        return DutyTemplateBusTrips.FindConnections(times)
+            .FirstOrDefault(link => link.From == tripIndex, (From: -1, To: -1)).To;
     }
 
     private static bool IsPendingRouteChangeStop(TripCardModel trip, RouteStopItem stop)
@@ -918,7 +985,10 @@ public sealed class UmlaufImportDialog : Window
             return panel;
         }
 
-        var routeChangeHint = FormatRouteChangeHint(tripIndex);
+        var nextTripIndex = FindNextTripIndex(tripIndex);
+        var routeChangeHint = nextTripIndex >= 0
+            ? $"Routenwechsel → {FormatTripLinkLabel(_trips[nextTripIndex])}"
+            : null;
         var lastPassengerIdx = -1;
         for (var s = trip.Stops.Count - 1; s >= 0; s--)
         {
@@ -929,9 +999,14 @@ public sealed class UmlaufImportDialog : Window
             }
         }
 
-        if (lastPassengerIdx >= 0 && routeChangeHint is not null && tripIndex + 1 < _trips.Count)
+        if (lastPassengerIdx >= 0 && nextTripIndex >= 0)
         {
-            StampPendingRouteChange(trip.Stops[lastPassengerIdx], _trips[tripIndex + 1]);
+            StampPendingRouteChange(trip.Stops[lastPassengerIdx], _trips[nextTripIndex]);
+        }
+        else if (_replacementSchedule && lastPassengerIdx >= 0)
+        {
+            trip.Stops[lastPassengerIdx].RouteChangeEnabled = false;
+            trip.Stops[lastPassengerIdx].SelectedLineCourseTrip = string.Empty;
         }
 
         var list = new StackPanel();
@@ -1459,13 +1534,10 @@ public sealed class UmlaufImportDialog : Window
         _openingStopDialog = true;
         try
         {
-            var tripIndex = _trips.IndexOf(trip);
-            if (tripIndex >= 0 &&
-                tripIndex + 1 < _trips.Count &&
-                FormatRouteChangeHint(tripIndex) is not null &&
-                IsPendingRouteChangeStop(trip, stop))
+            var next = FindNextTripIndex(_trips.IndexOf(trip));
+            if (next >= 0 && IsPendingRouteChangeStop(trip, stop))
             {
-                StampPendingRouteChange(stop, _trips[tripIndex + 1]);
+                StampPendingRouteChange(stop, _trips[next]);
             }
 
             var dialog = new RouteStopEditDialog(_routesViewModel, stop, commitPackageOnSave: false)
@@ -1491,6 +1563,18 @@ public sealed class UmlaufImportDialog : Window
     /// </param>
     private void EnsureStops(TripCardModel trip, bool forceRebuild = false, bool keepStopEdits = true)
     {
+        if (trip.ReplacementSource is not null)
+        {
+            if (trip.Stops.Count >= 2)
+            {
+                trip.Stops[0].Time = trip.StartTime;
+                trip.Stops[^1].Time = trip.EndTime;
+            }
+
+            trip.StopsLocked = true;
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(trip.TemplateRouteKey))
         {
             trip.Stops = [];
@@ -1604,8 +1688,8 @@ public sealed class UmlaufImportDialog : Window
 
         var dlg = new OpenFileDialog
         {
-            Title = "Umlaufkarte (PDF)",
-            Filter = "PDF-Dateien (*.pdf)|*.pdf|Alle Dateien (*.*)|*.*",
+            Title = "Umlaufkarte oder Ersatzfahrplan",
+            Filter = "Fahrpläne (*.pdf;*.xlsx;*.xlsm;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.pdf;*.xlsx;*.xlsm;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|Alle Dateien (*.*)|*.*",
             CheckFileExists = true
         };
         if (dlg.ShowDialog(this) != true)
@@ -1615,13 +1699,47 @@ public sealed class UmlaufImportDialog : Window
 
         var path = dlg.FileName;
         _errorText.Text = string.Empty;
-        _statusText.Text = "PDF wird gelesen…";
-        SetPdfLoading(true, "PDF wird gelesen…");
+        _statusText.Text = "Fahrplan wird gelesen…";
+        SetPdfLoading(true, "Fahrplan wird gelesen…");
         await Dispatcher.Yield(DispatcherPriority.Render);
 
         try
         {
-            var parsed = await Task.Run(() => UmlaufPdfReader.Read(path)).ConfigureAwait(true);
+            var isPdf = System.IO.Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
+            var replacement = ErsatzfahrplanOcr.IsImage(path)
+                ? await ErsatzfahrplanOcr.ReadAsync(path)
+                : await Task.Run(() => DutyTemplateFahrplanParser.ParseFileWithHints(path));
+            if (replacement.Rows.Any(row => row.TimingPoints.Count >= 2))
+            {
+                await ApplyReplacementScheduleAsync(path, replacement);
+                return;
+            }
+
+            if (!isPdf)
+            {
+                _statusText.Text = "Kein Ersatzfahrplan mit vollständigen Fahrten gefunden.";
+                return;
+            }
+
+            var parsed = await Task.Run(() => UmlaufPdfReader.Read(path));
+            if (!parsed.HasTextLayer)
+            {
+                replacement = await ErsatzfahrplanOcr.ReadAsync(path);
+                if (replacement.Rows.Any(row => row.TimingPoints.Count >= 2))
+                {
+                    await ApplyReplacementScheduleAsync(path, replacement);
+                    return;
+                }
+            }
+
+            if (_replacementSchedule)
+            {
+                _ausfahrtTimeBox.IsEnabled = true;
+                _einfahrtTimeBox.IsEnabled = true;
+            }
+
+            _replacementSchedule = false;
+            _replacementServiceDate = null;
             _pdfPathText.Text = path;
             ApplyParseHeaderFields(parsed);
 
@@ -1674,13 +1792,126 @@ public sealed class UmlaufImportDialog : Window
         }
         catch (Exception ex)
         {
-            _errorText.Text = $"PDF konnte nicht gelesen werden: {ex.Message}";
+            _errorText.Text = $"Fahrplan konnte nicht gelesen werden: {ex.Message}";
             _statusText.Text = string.Empty;
         }
         finally
         {
             SetPdfLoading(false);
         }
+    }
+
+    private async Task ApplyReplacementScheduleAsync(string path, DutyTemplateImportResult result)
+    {
+        var date = RouteDateRange.TryParse(result.Hints.Validity, result.Hints.Validity, out var range)
+            ? range.From
+            : null;
+        var days = date is { } day ? [DutyOperatingDayHelper.FromDate(day)] : GetDefaultOperatingDays();
+        var lineCourse = string.IsNullOrWhiteSpace(result.Hints.LineCourse)
+            ? _defaultLineCourseBox.Text.Trim()
+            : result.Hints.LineCourse;
+        SetPdfLoading(true, "Ersatzhaltestellen werden zugeordnet…");
+        await Dispatcher.Yield(DispatcherPriority.Render);
+        var cards = await Task.Run(() => PrepareReplacementTrips(result, days, lineCourse));
+
+        _replacementSchedule = true;
+        _replacementServiceDate = date;
+        _pdfPathText.Text = path;
+        _defaultLineCourseBox.Text = lineCourse;
+        _ausfahrtTimeBox.Clear();
+        _einfahrtTimeBox.Clear();
+        _ausfahrtTimeBox.IsEnabled = false;
+        _einfahrtTimeBox.IsEnabled = false;
+        foreach (var check in _operatingDayChecks)
+        {
+            if (check.Tag is DutyOperatingDay operatingDay)
+            {
+                check.IsChecked = days.Contains(operatingDay);
+            }
+        }
+
+        _suppressTripCollectionRebuild = true;
+        try
+        {
+            _trips.Clear();
+            foreach (var card in cards)
+            {
+                _trips.Add(card);
+            }
+        }
+        finally
+        {
+            _suppressTripCollectionRebuild = false;
+        }
+
+        var missingLocations = cards.SelectMany(card => card.Stops)
+            .Where(stop => string.IsNullOrWhiteSpace(stop.VrrStopId) &&
+                           string.IsNullOrWhiteSpace(stop.StopCoordinates) &&
+                           string.IsNullOrWhiteSpace(stop.GpsCoordinates))
+            .Select(stop => stop.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        var validity = date is { } validDate ? $" · gültig am {RouteDateRange.FormatDate(validDate)}" : string.Empty;
+        var locationNote = missingLocations > 0 ? $" · {missingLocations} Ersatzhalte ohne Standortdaten" : string.Empty;
+        _statusText.Text = $"{cards.Count} Ersatzfahrten erkannt{validity}{locationNote}";
+        await RebuildTripCardsAsync(resyncTemplateStops: false);
+    }
+
+    private List<TripCardModel> PrepareReplacementTrips(
+        DutyTemplateImportResult result,
+        IReadOnlyList<DutyOperatingDay> days,
+        string lineCourse)
+    {
+        _templateGuessCache.Clear();
+        var existingStops = _routes.SelectMany(_editor.GetStops).Where(stop => !stop.IsWaypoint)
+            .ToLookup(stop => DutyTemplateStopNameHelper.NormalizeForMatch(stop.Name));
+        var cards = new List<TripCardModel>();
+        var firstStation = result.Rows.FirstOrDefault()?.FromStation;
+        foreach (var row in result.Rows.Where(row => row.TimingPoints.Count >= 2))
+        {
+            var direction = DutyTemplateStopNameHelper.StopsEqual(firstStation, row.FromStation)
+                ? UmlaufImportPlanner.Direction.Hin
+                : UmlaufImportPlanner.Direction.Rueck;
+            var template = GuessTemplate(lineCourse, direction, row.FromStop, row.ToStop, row.TimingPoints)
+                ?? _initialRouteKey ?? _routes[0];
+            var card = new TripCardModel
+            {
+                Direction = direction,
+                TemplateRouteKey = template,
+                LineCourse = lineCourse,
+                TripNumber = row.TripNumber,
+                RouteName = $"SEV {lineCourse} · {row.FromStation} → {row.ToStation}".Trim(),
+                StartTime = row.FromTime,
+                EndTime = row.ToTime,
+                StartStopHint = row.FromStop,
+                EndStopHint = row.ToStop,
+                TimingPoints = row.TimingPoints.ToList(),
+                ReplacementSource = row,
+                StopsLocked = true
+            };
+            card.SetOperatingDays(days);
+            card.SchoolHolidayMode = GetDefaultSchoolHolidayMode();
+            card.Stops = row.TimingPoints.Select(point =>
+            {
+                var known = existingStops[DutyTemplateStopNameHelper.NormalizeForMatch(point.StopHint)]
+                    .FirstOrDefault(stop => !string.IsNullOrWhiteSpace(stop.StopCoordinates) ||
+                                            !string.IsNullOrWhiteSpace(stop.GpsCoordinates) ||
+                                            !string.IsNullOrWhiteSpace(stop.VrrStopId));
+                return new RouteStopItem
+                {
+                    Name = point.StopHint,
+                    StopDisplay = point.StopHint,
+                    Time = point.Time,
+                    PlannerStopCode = known?.PlannerStopCode ?? string.Empty,
+                    VrrStopId = known?.VrrStopId ?? string.Empty,
+                    StopCoordinates = known?.StopCoordinates ?? string.Empty,
+                    GpsCoordinates = known?.GpsCoordinates ?? string.Empty,
+                    Radius = known?.Radius ?? 50
+                };
+            }).ToList();
+            card.Stops[^1].IsEndStop = true;
+            cards.Add(card);
+        }
+
+        return cards;
     }
 
     private void ApplyParseHeaderFields(UmlaufPdfReader.ParseResult parsed)
@@ -1798,6 +2029,7 @@ public sealed class UmlaufImportDialog : Window
                     : null
             };
             card.SetOperatingDays(defaultDays);
+            card.SchoolHolidayMode = GetDefaultSchoolHolidayMode();
             card.Stops = UmlaufImportPlanner.BuildStopsFromTemplate(
                 _editor,
                 card.TemplateRouteKey,
@@ -1829,6 +2061,7 @@ public sealed class UmlaufImportDialog : Window
 
         _isRebuildingCards = true;
         _tripDayChecks.Clear();
+        _tripHolidayChecks.Clear();
         try
         {
             if (resyncTemplateStops)
@@ -1859,7 +2092,7 @@ public sealed class UmlaufImportDialog : Window
             {
                 panel.Children.Add(new TextBlock
                 {
-                    Text = "Noch keine Fahrten. PDF laden oder „+ Fahrt“.",
+                    Text = "Noch keine Fahrten. Datei laden oder „+ Fahrt“.",
                     Foreground = new SolidColorBrush(Color.FromRgb(0xBB, 0xDE, 0xFB)),
                     Margin = new Thickness(0, 12, 0, 0)
                 });
@@ -2236,6 +2469,7 @@ public sealed class UmlaufImportDialog : Window
             EndTime = string.Empty
         };
         card.SetOperatingDays(GetDefaultOperatingDays());
+        card.SchoolHolidayMode = GetDefaultSchoolHolidayMode();
         if (buildStops)
         {
             EnsureStops(card, forceRebuild: true);
@@ -2434,6 +2668,39 @@ public sealed class UmlaufImportDialog : Window
             .Distinct()
             .ToList();
 
+    private RouteSchoolHolidayMode GetDefaultSchoolHolidayMode() =>
+        _defaultHolidayOnlyCheck?.IsChecked == true
+            ? RouteSchoolHolidayMode.OnlySchoolHolidays
+            : _defaultHolidayOutsideCheck?.IsChecked == true
+                ? RouteSchoolHolidayMode.OnlyOutsideSchoolHolidays
+                : RouteSchoolHolidayMode.Always;
+
+    private static CheckBox MakeHolidayCheck(string text) => new()
+    {
+        Content = text,
+        Foreground = LabelForeground,
+        Margin = new Thickness(0, 0, 12, 0),
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static void BindExclusiveHolidayChecks(CheckBox only, CheckBox outside)
+    {
+        only.Checked += (_, _) =>
+        {
+            if (only.IsChecked == true)
+            {
+                outside.IsChecked = false;
+            }
+        };
+        outside.Checked += (_, _) =>
+        {
+            if (outside.IsChecked == true)
+            {
+                only.IsChecked = false;
+            }
+        };
+    }
+
     private void RefreshTripNumbers()
     {
         // Nur UI neu zeichnen – Haltestellenketten nicht neu berechnen
@@ -2547,7 +2814,12 @@ public sealed class UmlaufImportDialog : Window
                 PreparedStops: t.Stops.Count > 0
                     ? t.Stops.Select(s => s.Clone()).ToList()
                     : null,
-                OperatingDays: tripDays));
+                OperatingDays: tripDays,
+                FromStation: ResolveReplacementStation(t.Stops.FirstOrDefault(), t.ReplacementSource?.FromStop,
+                    t.ReplacementSource?.FromStation),
+                ToStation: ResolveReplacementStation(t.Stops.LastOrDefault(), t.ReplacementSource?.ToStop,
+                    t.ReplacementSource?.ToStation),
+                SchoolHolidayMode: t.SchoolHolidayMode));
         }
 
         var firstTemplate = specs[0].TemplateRouteKey ?? _routes[0];
@@ -2564,10 +2836,16 @@ public sealed class UmlaufImportDialog : Window
             LinkRouteChanges: _linkRouteChangesBox.IsChecked == true,
             AusfahrtTime: string.IsNullOrWhiteSpace(_ausfahrtTimeBox.Text) ? null : _ausfahrtTimeBox.Text.Trim(),
             EinfahrtTime: string.IsNullOrWhiteSpace(_einfahrtTimeBox.Text) ? null : _einfahrtTimeBox.Text.Trim(),
-            AddAusfahrt: true);
+            AddAusfahrt: !_replacementSchedule,
+            IsReplacementSchedule: _replacementSchedule,
+            ServiceDate: _replacementServiceDate,
+            SchoolHolidayMode: GetDefaultSchoolHolidayMode());
 
         return UmlaufImportPlanner.TryValidateRequest(_editor, request, out error);
     }
+
+    private static string? ResolveReplacementStation(RouteStopItem? stop, string? originalStop, string? station) =>
+        stop is not null && DutyTemplateStopNameHelper.StopsEqual(stop.Name, originalStop) ? station : stop?.Name;
 
     private static Grid CreateFieldRow(int columns = 2)
     {
@@ -2685,6 +2963,7 @@ public sealed class UmlaufImportDialog : Window
 
         /// <summary>Planzeiten aus der PDF für diese Fahrt.</summary>
         public List<UmlaufPdfReader.TimingPoint> TimingPoints { get; set; } = [];
+        public DutyTemplateImportRow? ReplacementSource { get; init; }
 
         public UmlaufImportPlanner.Direction Direction
         {
@@ -2756,6 +3035,8 @@ public sealed class UmlaufImportDialog : Window
         public bool StopsLocked { get; set; }
 
         public HashSet<DutyOperatingDay> OperatingDays { get; } = [];
+
+        public RouteSchoolHolidayMode SchoolHolidayMode { get; set; }
 
         public void SetOperatingDays(IEnumerable<DutyOperatingDay> days)
         {

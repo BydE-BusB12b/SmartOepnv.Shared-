@@ -41,6 +41,8 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
     [ObservableProperty] private string statusMessage = "Bitte zuerst ein Route-Paket importieren.";
     [ObservableProperty] private string searchQuery = string.Empty;
     [ObservableProperty] private string routeOperatingDaysDisplay = string.Empty;
+    [ObservableProperty] private bool routeOnlySchoolHolidays;
+    [ObservableProperty] private bool routeOnlyOutsideSchoolHolidays;
     [ObservableProperty] private string routeDateFrom = string.Empty;
     [ObservableProperty] private string routeDateTo = string.Empty;
     [ObservableProperty] private string routeDateRangeDisplay = string.Empty;
@@ -70,6 +72,7 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
 
     private readonly HashSet<int> _stopTimeOrderWarningIndices = [];
     private bool _suppressOperatingDaySync;
+    private bool _suppressSchoolHolidaySync;
     private bool _suppressDateRangeSync;
     private bool _suppressOperatingDatesSync;
     private bool _suppressInteriorDestinationSync;
@@ -903,8 +906,6 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
         {
             editor.ReplaceStopsForRoute(SelectedRoute, Stops);
         }
-
-        editor.ConsolidateRouteKeys();
     }
 
     public void ReloadStopsForSelectedRoute()
@@ -1097,6 +1098,7 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
         Stops.Clear();
         SelectedStop = null;
         LoadRouteOperatingDaysForSelection(value);
+        LoadRouteSchoolHolidayForSelection(value);
         LoadRouteDateRangeForSelection(value);
         LoadRouteOperatingDatesForSelection(value);
         LoadRouteInteriorDisplayDestinationForSelection(value);
@@ -1104,6 +1106,7 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
         LoadRouteAnnouncementVoiceForSelection(value);
         LoadRouteItcsRouteListForSelection(value);
         LoadRouteMainDeviceOnlyForSelection(value);
+        RefreshTrunks();
         if (string.IsNullOrWhiteSpace(value))
         {
             RemoveSelectedStopCommand.NotifyCanExecuteChanged();
@@ -1194,28 +1197,16 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
             return;
         }
 
-        var namesBeforeConsolidate = AppServices.Routes.Editor.RouteNames.ToList();
-        AppServices.Routes.Editor.ConsolidateRouteKeys();
-        var namesChangedAfterConsolidate =
-            namesBeforeConsolidate.Count != AppServices.Routes.Editor.RouteNames.Count ||
-            !namesBeforeConsolidate.SequenceEqual(AppServices.Routes.Editor.RouteNames, StringComparer.Ordinal);
-
         PersistRouteDateRangeFromSelection();
         var previousRouteKey = SelectedRoute;
         var routeKey = SyncSelectedRouteOperatingDaysToEditor();
         if (!string.IsNullOrWhiteSpace(routeKey))
         {
             SelectedRoute = routeKey;
-            // Volle Listen-Neuberechnung wenn Schlüssel/Verkehrstage wechseln oder Alias-Merge die Liste ändert.
-            if (namesChangedAfterConsolidate ||
-                !string.Equals(previousRouteKey, routeKey, StringComparison.Ordinal))
+            if (!string.Equals(previousRouteKey, routeKey, StringComparison.Ordinal))
             {
                 ReloadRoutesList(routeKey);
             }
-        }
-        else if (namesChangedAfterConsolidate)
-        {
-            ReloadRoutesList(SelectedRoute);
         }
 
         if (_needsStopTemplateEnrich)
@@ -1305,7 +1296,8 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
                 dialog.ResultItcsRouteListEnabled,
                 dialog.ResultMainDeviceOnly,
                 dialog.ResultDateRange,
-                dialog.ResultOperatingDates))
+                dialog.ResultOperatingDates,
+                dialog.ResultSchoolHolidayMode))
         {
             StatusMessage = error ?? "Route konnte nicht angelegt werden.";
             return;
@@ -1353,7 +1345,8 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
                 out var displayKey,
                 out var error,
                 dialog.ResultDateRange,
-                dialog.ResultOperatingDates))
+                dialog.ResultOperatingDates,
+                dialog.ResultSchoolHolidayMode))
         {
             StatusMessage = error ?? "Route konnte nicht gespeichert werden.";
             return;
@@ -1939,7 +1932,8 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
                 addDialog.ResultItcsRouteListEnabled,
                 addDialog.ResultMainDeviceOnly,
                 addDialog.ResultDateRange,
-                addDialog.ResultOperatingDates))
+                addDialog.ResultOperatingDates,
+                addDialog.ResultSchoolHolidayMode))
         {
             StatusMessage = error ?? "Route konnte nicht angelegt werden.";
             return;
@@ -2126,6 +2120,7 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
                     {
                         ReloadRoutesList(SelectedRoute);
                         LoadRouteOperatingDaysForSelection(SelectedRoute);
+                        LoadRouteSchoolHolidayForSelection(SelectedRoute);
                         LoadRouteDateRangeForSelection(SelectedRoute);
                         LoadRouteOperatingDatesForSelection(SelectedRoute);
                     }
@@ -2216,6 +2211,89 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
             : configured;
         ApplyRouteOperatingDayToSelection(selected);
         RouteOperatingDaysDisplay = DutyOperatingDayHelper.FormatDisplay(selected);
+    }
+
+    private void LoadRouteSchoolHolidayForSelection(string? routeKey)
+    {
+        _suppressSchoolHolidaySync = true;
+        try
+        {
+            var editor = AppServices.Routes.Editor;
+            var mode = string.IsNullOrWhiteSpace(routeKey) || editor is null
+                ? RouteSchoolHolidayMode.Always
+                : editor.GetRouteSchoolHolidayMode(routeKey);
+            RouteOnlySchoolHolidays = mode == RouteSchoolHolidayMode.OnlySchoolHolidays;
+            RouteOnlyOutsideSchoolHolidays = mode == RouteSchoolHolidayMode.OnlyOutsideSchoolHolidays;
+        }
+        finally
+        {
+            _suppressSchoolHolidaySync = false;
+        }
+    }
+
+    partial void OnRouteOnlySchoolHolidaysChanged(bool value)
+    {
+        if (_suppressSchoolHolidaySync)
+        {
+            return;
+        }
+
+        if (value && RouteOnlyOutsideSchoolHolidays)
+        {
+            _suppressSchoolHolidaySync = true;
+            RouteOnlyOutsideSchoolHolidays = false;
+            _suppressSchoolHolidaySync = false;
+        }
+
+        PersistRouteSchoolHolidayFromSelection();
+    }
+
+    partial void OnRouteOnlyOutsideSchoolHolidaysChanged(bool value)
+    {
+        if (_suppressSchoolHolidaySync)
+        {
+            return;
+        }
+
+        if (value && RouteOnlySchoolHolidays)
+        {
+            _suppressSchoolHolidaySync = true;
+            RouteOnlySchoolHolidays = false;
+            _suppressSchoolHolidaySync = false;
+        }
+
+        PersistRouteSchoolHolidayFromSelection();
+    }
+
+    private void PersistRouteSchoolHolidayFromSelection()
+    {
+        if (_suppressSchoolHolidaySync || string.IsNullOrWhiteSpace(SelectedRoute))
+        {
+            return;
+        }
+
+        var editor = AppServices.Routes.Editor;
+        if (editor is null)
+        {
+            return;
+        }
+
+        var mode = RouteOnlySchoolHolidays
+            ? RouteSchoolHolidayMode.OnlySchoolHolidays
+            : RouteOnlyOutsideSchoolHolidays
+                ? RouteSchoolHolidayMode.OnlyOutsideSchoolHolidays
+                : RouteSchoolHolidayMode.Always;
+        var newRouteKey = editor.ApplySchoolHolidayModeChange(SelectedRoute, mode);
+        MarkRoutesDirty();
+        _keepRouteSettingsExpandedOnRouteChange = true;
+        try
+        {
+            ReloadRoutesList(newRouteKey);
+        }
+        finally
+        {
+            _keepRouteSettingsExpandedOnRouteChange = false;
+        }
     }
 
     private void LoadRouteDateRangeForSelection(string? routeKey)
@@ -2466,6 +2544,43 @@ public partial class RoutesViewModel : ObservableObject, IEditorAreaViewModel
         StatusMessage = RouteItcsRouteListEnabled
             ? $"Route „{SelectedRoute}“ erscheint in der ITCS-Routenliste – bitte speichern."
             : $"Route „{SelectedRoute}“ nicht in der ITCS-Routenliste – bitte speichern.";
+    }
+
+    private string? TrunkDirection => string.IsNullOrWhiteSpace(SelectedRoute)
+        ? null : AppServices.Routes.Editor?.Trunks.Get(SelectedRoute);
+
+    public bool IsOutboundTrunk { get => TrunkDirection == "hin"; set => SetTrunk("hin", value); }
+    public bool IsReturnTrunk { get => TrunkDirection == "rueck"; set => SetTrunk("rueck", value); }
+    public bool CanUseOutbound => TrunkConflict("hin") == null;
+    public bool CanUseReturn => TrunkConflict("rueck") == null;
+    public string OutboundHint => TrunkConflict("hin") ?? "Vollständige Hinfahrt für GPS-Teilfahrten";
+    public string ReturnHint => TrunkConflict("rueck") ?? "Vollständige Rückfahrt für GPS-Teilfahrten";
+
+    private string? TrunkConflict(string direction)
+    {
+        if (string.IsNullOrWhiteSpace(SelectedRoute) || TrunkRoutes.Line(SelectedRoute).Length == 0)
+            return "Bitte zuerst eine Linie hinterlegen.";
+        var owner = AppServices.Routes.Editor?.Trunks.Assigned(SelectedRoute, direction);
+        return owner == null || TrunkDirection == direction ? null : $"Bereits belegt durch {owner}";
+    }
+
+    private void SetTrunk(string direction, bool enabled)
+    {
+        if (string.IsNullOrWhiteSpace(SelectedRoute) || AppServices.Routes.Editor is not { } editor ||
+            (!enabled && TrunkDirection != direction)) return;
+        if (editor.Trunks.Set(SelectedRoute, enabled ? direction : null))
+        {
+            _sync.MarkDirty();
+            StatusMessage = enabled ? "Stammroute zugeordnet. Bitte speichern." : "Zuordnung entfernt. Bitte speichern.";
+        }
+        RefreshTrunks();
+    }
+
+    private void RefreshTrunks()
+    {
+        foreach (var name in new[] { nameof(IsOutboundTrunk), nameof(IsReturnTrunk), nameof(CanUseOutbound),
+                     nameof(CanUseReturn), nameof(OutboundHint), nameof(ReturnHint) })
+            OnPropertyChanged(name);
     }
 
     private void LoadRouteMainDeviceOnlyForSelection(string? routeKey)

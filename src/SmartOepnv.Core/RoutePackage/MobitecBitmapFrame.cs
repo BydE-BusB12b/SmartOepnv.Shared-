@@ -118,17 +118,14 @@ public static class MobitecBitmapFrame
             }
             else if (address == FrontAddress && HasPixel(work, LineWidth))
             {
-                runs.RemoveAll(item => item.X < LineWidth);
-                if (runs.Count == 0)
+                // Ein verworfener Textlauf kann über den Linienbereich hinausragen.
+                // Seine Pixel müssen bei der Texterkennung rechts erneut zur Verfügung stehen.
+                runs.Clear();
+                work = Clone(pages[page]);
+                ClearColumns(work, LineWidth);
+                while (runs.Count < 12 && TryTakeRun(work, width, fonts, out var run))
                 {
-                    var right = Clone(pages[page]);
-                    ClearColumns(right, LineWidth);
-                    while (runs.Count < 12 && TryTakeRun(right, width, fonts, out var run))
-                    {
-                        runs.Add(run);
-                    }
-
-                    work = right;
+                    runs.Add(run);
                 }
 
                 CopyColumns(pages[page], work, LineWidth);

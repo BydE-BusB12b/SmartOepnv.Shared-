@@ -64,6 +64,11 @@ public static class RoutePathSegmentOrdering
             return;
         }
 
+        if (TryOrderCompletePath(draft))
+        {
+            return;
+        }
+
         var desired = SuggestOrderForNewEdge(draft, fromNodeId, toNodeId);
         if (seg.Order == desired)
         {
@@ -86,6 +91,55 @@ public static class RoutePathSegmentOrdering
 
         seg.Order = desired;
         RenumberContiguous(draft);
+    }
+
+    /// <summary>Ordnet eine eindeutige, durchgehende Kette ohne Verlust von Verbindungen.</summary>
+    public static bool TryOrderCompletePath(RoutePathDraft draft)
+    {
+        if (draft.Segments.Count == 0)
+        {
+            return false;
+        }
+
+        var ordered = draft.Segments.OrderBy(s => s.Order).ToList();
+        if (!ordered.Zip(ordered.Skip(1), (first, second) => first.ToNodeId == second.FromNodeId).All(connected => connected))
+        {
+            var outgoing = ordered.ToLookup(s => s.FromNodeId, StringComparer.Ordinal);
+            var destinations = ordered.Select(s => s.ToNodeId).ToHashSet(StringComparer.Ordinal);
+            var starts = outgoing.Where(group => !destinations.Contains(group.Key)).ToList();
+            if (starts.Count != 1)
+            {
+                return false;
+            }
+
+            ordered.Clear();
+            var current = starts[0].Key;
+            while (ordered.Count < draft.Segments.Count)
+            {
+                var choices = outgoing[current];
+                if (choices.Count() != 1)
+                {
+                    return false;
+                }
+
+                var next = choices.First();
+                ordered.Add(next);
+                current = next.ToNodeId;
+            }
+
+            if (outgoing.Contains(current))
+            {
+                return false;
+            }
+        }
+
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].Order = i + 1;
+        }
+
+        draft.Segments = ordered;
+        return true;
     }
 
     public static void RenumberContiguous(RoutePathDraft draft)

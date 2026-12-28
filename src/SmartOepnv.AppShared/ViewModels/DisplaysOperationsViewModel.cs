@@ -56,7 +56,11 @@ public partial class DisplaysOperationsViewModel : ObservableObject, IEditorArea
 
     public void AttachInteriorHints(SettingsViewModel settings) => InteriorHints = settings;
     [ObservableProperty] private string outsideProgramSearchText = string.Empty;
-    [ObservableProperty] private string selectedProtocolFilter = "Alle";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAllProtocolActions), nameof(ShowMobitecActions),
+        nameof(ShowDs021tActions), nameof(ShowDs021NeuActions), nameof(ShowFmaS1Actions),
+        nameof(ShowDs003Actions), nameof(ShowKrefeldActions))]
+    private string selectedProtocolFilter = "Alle";
     [ObservableProperty] private string selectedOutsideProgramSort = "ID ↑";
 
     public ObservableCollection<DateBasedHintItem> DateBasedHints { get; } = [];
@@ -76,6 +80,21 @@ public partial class DisplaysOperationsViewModel : ObservableObject, IEditorArea
         "DS003",
         "DS003a Krefeld"
     ];
+
+    public bool ShowAllProtocolActions =>
+        string.IsNullOrWhiteSpace(SelectedProtocolFilter) ||
+        string.Equals(SelectedProtocolFilter, "Alle", StringComparison.OrdinalIgnoreCase);
+
+    public bool ShowMobitecActions => MatchesProtocolFilter("Mobitec");
+    public bool ShowDs021tActions => MatchesProtocolFilter("DS021T");
+    public bool ShowDs021NeuActions => MatchesProtocolFilter("DS021neu");
+    public bool ShowFmaS1Actions => MatchesProtocolFilter("FMA-S1");
+    public bool ShowDs003Actions => MatchesProtocolFilter("DS003");
+    public bool ShowKrefeldActions => MatchesProtocolFilter("DS003a Krefeld");
+
+    private bool MatchesProtocolFilter(string protocol) =>
+        ShowAllProtocolActions ||
+        string.Equals(SelectedProtocolFilter, protocol, StringComparison.OrdinalIgnoreCase);
 
     public IReadOnlyList<string> OutsideProgramSortOptions { get; } =
     [
@@ -511,8 +530,7 @@ public partial class DisplaysOperationsViewModel : ObservableObject, IEditorArea
             return false;
         }
 
-        if (!string.Equals(SelectedProtocolFilter, "Alle", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(program.ProtocolLabel, SelectedProtocolFilter, StringComparison.OrdinalIgnoreCase))
+        if (!MatchesProtocolFilter(program.ProtocolLabel))
         {
             return false;
         }

@@ -358,6 +358,29 @@ public sealed class MobitecBitmapFrameTests
     }
 
     [Fact]
+    public void Front_text_crossing_line_graphic_boundary_survives_saving()
+    {
+        var fonts = MobitecSignFont.LoadEnabled();
+        var font = Assert.Single(fonts, item => item.Id == 'd');
+        var width = MobitecBitmapFrame.FrontWidth;
+        var first = new bool[MobitecBitmapFrame.Height, width];
+        font.DrawTop(first, "Ersatzverkehr", 32, 0);
+        font.DrawTop(first, "Meerb. Osterath", 26, 9);
+        var second = MobitecBitmapFrame.Clone(first);
+        second[3, 1] = true;
+        second[5, 4] = true;
+        second[12, 8] = true;
+
+        var frame = MobitecBitmapFrame.EncodePreferringText(
+            [first, second], MobitecBitmapFrame.FrontAddress, width, 3, fonts);
+        Assert.NotNull(frame);
+        var decoded = MobitecBitmapFrame.DecodeSign(frame, width, fonts);
+        Assert.Equal(2, decoded.Pages.Count);
+        Assert.True(MobitecBitmapFrame.Same(first, decoded.Pages[0]));
+        Assert.True(MobitecBitmapFrame.Same(second, decoded.Pages[1]));
+    }
+
+    [Fact]
     public void Side_text_and_uuml_dots_survive_saving()
     {
         var fonts = MobitecSignFont.LoadEnabled();

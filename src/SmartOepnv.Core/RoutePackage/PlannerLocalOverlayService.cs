@@ -494,6 +494,20 @@ public sealed class PlannerLocalOverlayService
         DriverCardExpiry = v.DriverCardExpiry,
         LoginAsMainDevice = v.LoginAsMainDevice,
         LoadedPhoneNumber = string.IsNullOrWhiteSpace(v.LoadedPhoneNumber) ? v.PhoneNumber : v.LoadedPhoneNumber,
+        KomNumber = v.KomNumber,
+        
+OutsideProtocol = v.OutsideProtocol,
+        
+InsideProtocol = v.InsideProtocol,
+        
+OutsideTransport = v.OutsideTransport,
+        
+InsideTransport = v.InsideTransport,
+        ZblPhone = v.ZblPhone,
+        
+MainPhones = v.MainPhones,
+        
+KomSettings = v.KomSettings,
         PlannerDetails = v.PlannerDetails.Clone()
     };
 

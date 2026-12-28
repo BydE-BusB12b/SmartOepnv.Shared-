@@ -18,6 +18,7 @@ public sealed class EditableRoutePackage
 
     public IList<string> RouteNames { get; } = new List<string>();
     public JsonObject PackageRoot => _root;
+    public TrunkRoutes Trunks { get; } = new();
     public IDictionary<string, IList<RouteStopItem>> StopsByRoute { get; } =
         new Dictionary<string, IList<RouteStopItem>>(StringComparer.Ordinal);
 
@@ -36,6 +37,11 @@ public sealed class EditableRoutePackage
     public IList<string> OutsideDisplays { get; } = [];
     public IDictionary<string, HashSet<DutyOperatingDay>> RouteOperatingDaysByRoute { get; } =
         new Dictionary<string, HashSet<DutyOperatingDay>>(StringComparer.Ordinal);
+
+    public IDictionary<string, RouteSchoolHolidayMode> RouteSchoolHolidayByRoute { get; } =
+        new Dictionary<string, RouteSchoolHolidayMode>(StringComparer.Ordinal);
+
+    public List<NrwSchoolHolidayPeriod> NrwSchoolHolidays { get; } = [];
 
     public IDictionary<string, RouteDateRange> RouteDateRangesByRoute { get; } =
         new Dictionary<string, RouteDateRange>(StringComparer.Ordinal);
@@ -84,7 +90,6 @@ public sealed class EditableRoutePackage
     public string ToJson(bool indented = true, bool rebuildEmbeddedMedia = true, bool includeHeavyMedia = true)
     {
         NormalizeStopsStorageBeforeSave();
-        ConsolidateDuplicateRouteKeys();
         SyncToRoot(rebuildEmbeddedMedia);
         _root["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (_root["version"] is null)
@@ -342,6 +347,8 @@ public sealed class EditableRoutePackage
         LineReplacements.Clear();
         OutsideDisplays.Clear();
         RouteOperatingDaysByRoute.Clear();
+        RouteSchoolHolidayByRoute.Clear();
+        NrwSchoolHolidays.Clear();
         RouteDateRangesByRoute.Clear();
         RouteOperatingDatesByRoute.Clear();
         RouteInteriorDisplayDestinationsByRoute.Clear();
@@ -350,6 +357,7 @@ public sealed class EditableRoutePackage
         RouteChainIdentitiesByRoute.Clear();
         RoutesExcludedFromItcsRouteList.Clear();
         RoutesMainDeviceOnly.Clear();
+        Trunks.Load(_root);
         AutoScheduleSourceByRoute.Clear();
 
         if (_root["routes"] is JsonArray routes)
@@ -393,9 +401,10 @@ public sealed class EditableRoutePackage
                 var list = new List<RouteStopItem>();
                 if (route.Value is JsonArray stops)
                 {
-                    foreach (var stopNode in stops)
+                    var count = OriginalSequenceLength(stops);
+                    for (var index = 0; index < count; index++)
                     {
-                        if (stopNode is JsonObject stopObj)
+                        if (stops[index] is JsonObject stopObj)
                         {
                             list.Add(GpsAnsagenStopJson.Parse(stopObj, route.Key));
                         }
@@ -407,19 +416,9 @@ public sealed class EditableRoutePackage
                     continue;
                 }
 
-                var storageKey = RoutePackageRouteKeyHelper.ResolveRouteKeyWithStops(route.Key, StopsByRoute)
-                    ?? route.Key;
-                if (StopsByRoute.TryGetValue(storageKey, out var existing) && existing.Count > 0)
-                {
-                    foreach (var stop in list)
-                    {
-                        existing.Add(stop);
-                    }
-                }
-                else
-                {
-                    StopsByRoute[storageKey] = list;
-                }
+                // Ein vollständiger Schlüssel bezeichnet genau einen Verlauf. Beim Lesen
+                // niemals per Fallback in die Liste einer anderen Variante schreiben.
+                StopsByRoute[route.Key] = list;
             }
         }
 
@@ -506,6 +505,13 @@ public sealed class EditableRoutePackage
             RouteOperatingDaysByRoute[key] = days;
         }
 
+        foreach (var (key, mode) in RouteSchoolHolidayEditor.LoadFromRoot(_root))
+        {
+            RouteSchoolHolidayByRoute[key] = mode;
+        }
+
+        NrwSchoolHolidays.AddRange(NrwSchoolHolidayStore.ReadFromRoot(_root));
+
         foreach (var (key, range) in RouteDateRangeEditor.LoadFromRoot(_root))
         {
             RouteDateRangesByRoute[key] = range;
@@ -531,7 +537,6 @@ public sealed class EditableRoutePackage
             AutoScheduleSourceByRoute[key] = source;
         }
 
-        ConsolidateDuplicateRouteKeys();
         RecoverOperatingDaysFromVerkehrLabels();
         NormalizeRouteDisplayNamesForOperatingDays();
         SplitSharedStopBucketsForDayVariants();
@@ -644,17 +649,11 @@ public sealed class EditableRoutePackage
 
             var orphanKey = candidates[0].Key;
             var stops = candidates[0].Value;
-            var storageKey = RouteDisplayHelper.ToCanonicalRouteKey(routeName);
+            var storageKey = routeName;
 
+            if (StopsByRoute.TryGetValue(storageKey, out var existing) && existing.Count > 0) continue;
             StopsByRoute.Remove(orphanKey);
-            if (StopsByRoute.TryGetValue(storageKey, out var existing) && existing.Count > 0)
-            {
-                AppendDistinctStops(existing, stops);
-            }
-            else
-            {
-                StopsByRoute[storageKey] = stops;
-            }
+            StopsByRoute[storageKey] = stops;
 
             foreach (var stop in stops)
             {
@@ -705,10 +704,7 @@ public sealed class EditableRoutePackage
             return;
         }
 
-        // Tagesvarianten immer unter dem vollen Anzeigeschlüssel speichern (nicht teilen).
-        var storageKey = !string.IsNullOrEmpty(RouteDisplayHelper.GetVerkehrLabel(trimmed))
-            ? trimmed
-            : RoutePackageRouteKeyHelper.ResolveRouteKeyWithStops(trimmed, StopsByRoute) ?? trimmed;
+        var storageKey = trimmed;
 
         var list = stops.ToList();
         foreach (var stop in list)
@@ -719,8 +715,30 @@ public sealed class EditableRoutePackage
         StopsByRoute[storageKey] = list;
     }
 
-    /// <summary>Alias-Routenschlüssel zusammenführen (z. B. mit/ohne Verkehrstags-Kennung).</summary>
-    public void ConsolidateRouteKeys() => ConsolidateDuplicateRouteKeys();
+    // Alte Versionen konnten beim erneuten Laden vollständige Fahrten mehrfach
+    // aneinanderhängen. Nur identische Blöcke mit eindeutigem Fahrtende korrigieren.
+    private static int OriginalSequenceLength(JsonArray stops)
+    {
+        for (var length = 2; length <= stops.Count / 2; length++)
+        {
+            if (stops.Count % length != 0 || stops[0] is not JsonObject first ||
+                string.IsNullOrWhiteSpace(first["time"]?.ToString())) continue;
+
+            // Ein ungetakteter Wegpunkt kann hinter dem Endhalt liegen.
+            var last = length - 1;
+            while (last > 0 && stops[last] is JsonObject point &&
+                   string.IsNullOrWhiteSpace(point["time"]?.ToString())) last--;
+            if (last == 0 || stops[last] is not JsonObject end ||
+                !bool.TryParse(end["isEndStop"]?.ToString(), out var terminal) || !terminal ||
+                first["time"]?.ToString() == end["time"]?.ToString()) continue;
+
+            var index = length;
+            while (index < stops.Count && JsonNode.DeepEquals(stops[index], stops[index % length]))
+                index++;
+            if (index == stops.Count) return length;
+        }
+        return stops.Count;
+    }
 
     public void AddRoute(string routeName)
     {
@@ -746,12 +764,13 @@ public sealed class EditableRoutePackage
         bool inItcsRouteList = false,
         bool mainDeviceOnly = false,
         RouteDateRange? dateRange = null,
-        IReadOnlyCollection<DateOnly>? operatingDates = null)
+        IReadOnlyCollection<DateOnly>? operatingDates = null,
+        RouteSchoolHolidayMode schoolHolidayMode = RouteSchoolHolidayMode.Always)
     {
         var days = operatingDays is null
             ? RouteOperatingDaysEditor.AllDays.ToList()
             : operatingDays.Distinct().ToList();
-        displayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days);
+        displayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days, schoolHolidayMode);
         if (string.IsNullOrWhiteSpace(definition.Name))
         {
             error = "Bitte geben Sie einen Routennamen ein.";
@@ -784,7 +803,9 @@ public sealed class EditableRoutePackage
                 days,
                 dateRange,
                 RouteOperatingDatesByRoute,
-                operatingDates))
+                operatingDates,
+                RouteSchoolHolidayByRoute,
+                schoolHolidayMode))
         {
             error = "Route schon vorhanden (Linie/Kurs, Fahrt, Verkehrstag und/oder Datumsbereich überschneiden sich).";
             return false;
@@ -792,6 +813,7 @@ public sealed class EditableRoutePackage
 
         AddRoute(displayKey);
         SetRouteOperatingDays(displayKey, days);
+        SetRouteSchoolHolidayMode(displayKey, schoolHolidayMode);
         SetRouteDateRange(displayKey, dateRange);
         SetRouteOperatingDates(displayKey, operatingDates);
         SetRouteInItcsRouteList(displayKey, inItcsRouteList);
@@ -842,7 +864,8 @@ public sealed class EditableRoutePackage
         out string displayKey,
         out string? error,
         RouteDateRange? dateRange = null,
-        IReadOnlyCollection<DateOnly>? operatingDates = null)
+        IReadOnlyCollection<DateOnly>? operatingDates = null,
+        RouteSchoolHolidayMode? schoolHolidayMode = null)
     {
         var oldKey = ResolveExistingRouteKey(existingRouteKey);
         if (!RouteNames.Contains(oldKey) && !StopsByRoute.ContainsKey(RouteDisplayHelper.ToCanonicalRouteKey(oldKey)))
@@ -853,7 +876,8 @@ public sealed class EditableRoutePackage
         }
 
         var days = operatingDays.Distinct().ToList();
-        displayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days);
+        var holidayMode = schoolHolidayMode ?? GetRouteSchoolHolidayMode(oldKey);
+        displayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days, holidayMode);
         if (string.IsNullOrWhiteSpace(definition.Name))
         {
             error = "Bitte geben Sie einen Routennamen ein.";
@@ -875,7 +899,7 @@ public sealed class EditableRoutePackage
         var otherRoutes = RouteNames
             .Where(route => !RouteDisplayHelper.RouteKeysMatch(route, oldKey))
             .ToList();
-        if (otherRoutes.Contains(displayKey, StringComparer.Ordinal))
+        if (!string.Equals(displayKey, oldKey, StringComparison.Ordinal) && RouteNames.Contains(displayKey))
         {
             error = "Route schon vorhanden.";
             return false;
@@ -889,7 +913,9 @@ public sealed class EditableRoutePackage
                 days,
                 dateRange,
                 RouteOperatingDatesByRoute,
-                operatingDates))
+                operatingDates,
+                RouteSchoolHolidayByRoute,
+                holidayMode))
         {
             error = "Route schon vorhanden (Linie/Kurs, Fahrt, Verkehrstag und/oder Datumsbereich überschneiden sich).";
             return false;
@@ -897,13 +923,21 @@ public sealed class EditableRoutePackage
 
         if (!string.Equals(oldKey, displayKey, StringComparison.Ordinal))
         {
+            if (Trunks.Get(oldKey) is { } direction && TrunkRoutes.Line(oldKey) != TrunkRoutes.Line(displayKey) &&
+                (TrunkRoutes.Line(displayKey).Length == 0 || Trunks.Assigned(displayKey, direction) != null))
+            {
+                error = "Bitte zuerst die Stammroute abwählen. Die neue Linie fehlt oder die Richtung ist bereits belegt.";
+                return false;
+            }
             RenameRouteKey(oldKey, displayKey);
             RouteOperatingDaysEditor.RemoveRoute(RouteOperatingDaysByRoute, oldKey);
+            RouteSchoolHolidayEditor.RemoveRoute(RouteSchoolHolidayByRoute, oldKey);
             RouteDateRangeEditor.RemoveRoute(RouteDateRangesByRoute, oldKey);
             RouteOperatingDatesEditor.RemoveRoute(RouteOperatingDatesByRoute, oldKey);
         }
 
         SetRouteOperatingDays(displayKey, days);
+        SetRouteSchoolHolidayMode(displayKey, holidayMode);
         SetRouteDateRange(displayKey, dateRange);
         SetRouteOperatingDates(displayKey, operatingDates);
         SetRouteInItcsRouteList(displayKey, inItcsRouteList);
@@ -949,6 +983,7 @@ public sealed class EditableRoutePackage
         {
             RouteNames.Remove(key);
             RouteOperatingDaysEditor.RemoveRoute(RouteOperatingDaysByRoute, key);
+            RouteSchoolHolidayEditor.RemoveRoute(RouteSchoolHolidayByRoute, key);
             RouteDateRangeEditor.RemoveRoute(RouteDateRangesByRoute, key);
             RouteOperatingDatesEditor.RemoveRoute(RouteOperatingDatesByRoute, key);
             RouteInteriorDisplayDestinationEditor.RemoveRoute(RouteInteriorDisplayDestinationsByRoute, key);
@@ -957,6 +992,7 @@ public sealed class EditableRoutePackage
             RouteChainIdentityEditor.RemoveRoute(RouteChainIdentitiesByRoute, key);
             RouteItcsRouteListEditor.RemoveRoute(RoutesExcludedFromItcsRouteList, key);
             RouteMainDeviceOnlyEditor.RemoveRoute(RoutesMainDeviceOnly, key);
+            Trunks.Set(key, null);
             AutoScheduleSourceRouteEditor.RemoveRoute(AutoScheduleSourceByRoute, key);
         }
 
@@ -1060,13 +1096,31 @@ public sealed class EditableRoutePackage
         var resolvedKey = ResolveExistingRouteKey(routeDisplayKey);
         var definition = RouteDisplayHelper.Parse(resolvedKey);
         var selectedDays = days.Distinct().ToList();
-        var newDisplayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, selectedDays);
+        var holidayMode = GetRouteSchoolHolidayMode(resolvedKey);
+        var newDisplayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, selectedDays, holidayMode);
         if (!string.Equals(resolvedKey, newDisplayKey, StringComparison.Ordinal))
         {
             RenameRouteKey(resolvedKey, newDisplayKey);
         }
 
         SetRouteOperatingDays(newDisplayKey, selectedDays);
+        SetRouteSchoolHolidayMode(newDisplayKey, holidayMode);
+        return newDisplayKey;
+    }
+
+    /// <summary>Ferienbindung ändern und den Anzeigenamen bei Bedarf anpassen.</summary>
+    public string ApplySchoolHolidayModeChange(string routeDisplayKey, RouteSchoolHolidayMode mode)
+    {
+        var resolvedKey = ResolveExistingRouteKey(routeDisplayKey);
+        var definition = RouteDisplayHelper.Parse(resolvedKey);
+        var days = GetRouteOperatingDays(resolvedKey);
+        var newDisplayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days, mode);
+        if (!string.Equals(resolvedKey, newDisplayKey, StringComparison.Ordinal))
+        {
+            RenameRouteKey(resolvedKey, newDisplayKey);
+        }
+
+        SetRouteSchoolHolidayMode(newDisplayKey, mode);
         return newDisplayKey;
     }
 
@@ -1129,33 +1183,19 @@ public sealed class EditableRoutePackage
         }
     }
 
-    private void RenameRouteKey(string oldKey, string newKey)
+    private void RenameRouteKey(string oldKey, string newKey, bool loading = false)
     {
         if (string.Equals(oldKey, newKey, StringComparison.Ordinal))
         {
             return;
         }
 
+        if (RouteNames.Contains(newKey)) return;
         var index = RouteNames.IndexOf(oldKey);
-        if (index >= 0)
-        {
-            // Zielname schon vergeben (z. B. gleiche Fahrt mit neuem Verkehrstags-Text):
-            // alten Eintrag entfernen und Daten auf bestehenden Schlüssel migrieren.
-            if (RouteNames.Contains(newKey))
-            {
-                RouteNames.RemoveAt(index);
-            }
-            else
-            {
-                RouteNames[index] = newKey;
-            }
-        }
-        else if (!RouteNames.Contains(newKey))
-        {
-            RouteNames.Add(newKey);
-        }
+        if (index >= 0) RouteNames[index] = newKey;
+        else RouteNames.Add(newKey);
 
-        MigrateStopsForRenamedRoute(oldKey, newKey);
+        MigrateStopsForRenamedRoute(oldKey, newKey, loading);
         UpdateRouteChangeReferencesForRenamedRoute(oldKey, newKey);
 
         var interior = RouteInteriorDisplayDestinationEditor.GetForRoute(
@@ -1195,6 +1235,7 @@ public sealed class EditableRoutePackage
             DropStaleRawKey(RoutesExcludedFromItcsRouteList, oldKey, newKey);
         }
 
+        Trunks.Move(oldKey, newKey);
         if (RouteMainDeviceOnlyEditor.IsMainDeviceOnly(RoutesMainDeviceOnly, oldKey))
         {
             RouteMainDeviceOnlyEditor.SetMainDeviceOnly(RoutesMainDeviceOnly, newKey, true);
@@ -1205,6 +1246,7 @@ public sealed class EditableRoutePackage
         RouteDateRangeEditor.RenameRouteKey(RouteDateRangesByRoute, oldKey, newKey);
         RouteOperatingDatesEditor.RenameRouteKey(RouteOperatingDatesByRoute, oldKey, newKey);
         RouteOperatingDaysEditor.RenameRouteKey(RouteOperatingDaysByRoute, oldKey, newKey);
+        RouteSchoolHolidayEditor.RenameRouteKey(RouteSchoolHolidayByRoute, oldKey, newKey);
         RouteChainIdentityEditor.RenameRouteKey(RouteChainIdentitiesByRoute, oldKey, newKey);
 
         RouteNavigationMetadataCopy.CopyForRoute(_root, oldKey, newKey);
@@ -1239,55 +1281,14 @@ public sealed class EditableRoutePackage
         keys.Remove(oldRaw);
     }
 
-    private void MigrateStopsForRenamedRoute(string oldKey, string newKey)
+    private void MigrateStopsForRenamedRoute(string oldKey, string newKey, bool loading)
     {
-        // Nur dieselbe Verkehrstags-Variante verschieben – nicht Mo und Di vermischen.
-        var keysToMigrate = StopsByRoute.Keys
-            .Where(key =>
-                string.Equals(key, oldKey, StringComparison.Ordinal) ||
-                RouteDisplayHelper.RouteKeysMatchSameSchedule(key, oldKey))
-            .ToList();
-
-        if (keysToMigrate.Count == 0)
-        {
-            return;
-        }
-
-        var mergedStops = new List<RouteStopItem>();
-        foreach (var key in keysToMigrate)
-        {
-            if (StopsByRoute.TryGetValue(key, out var stops) && stops.Count > 0)
-            {
-                mergedStops.AddRange(stops);
-            }
-
-            StopsByRoute.Remove(key);
-        }
-
-        var newStorageKey = newKey.Trim();
-        if (mergedStops.Count == 0)
-        {
-            return;
-        }
-
-        if (StopsByRoute.TryGetValue(newStorageKey, out var existingAtNewKey) &&
-            existingAtNewKey.Count > 0 &&
-            RouteDisplayHelper.RouteKeysMatchSameSchedule(newStorageKey, newKey))
-        {
-            AppendDistinctStops(existingAtNewKey, mergedStops);
-            foreach (var stop in existingAtNewKey)
-            {
-                stop.RouteName = newKey;
-            }
-
-            return;
-        }
-
-        StopsByRoute[newStorageKey] = mergedStops;
-        foreach (var stop in mergedStops)
-        {
-            stop.RouteName = newKey;
-        }
+        if (!StopsByRoute.TryGetValue(oldKey, out var stops)) return;
+        // Bereits gespeicherte Tagesvariante hat Vorrang vor dem alten Basisschlüssel.
+        if (loading && StopsByRoute.TryGetValue(newKey, out var exact) && exact.Count > 0) return;
+        StopsByRoute.Remove(oldKey);
+        StopsByRoute[newKey] = stops;
+        foreach (var stop in stops) stop.RouteName = newKey;
     }
 
     /// <summary>
@@ -1297,7 +1298,7 @@ public sealed class EditableRoutePackage
     {
         var trimmed = routeDisplayKey.Trim();
         if (string.IsNullOrEmpty(trimmed) ||
-            string.IsNullOrEmpty(RouteDisplayHelper.GetVerkehrLabel(trimmed)))
+            !RouteDisplayHelper.HasScheduleVariantSuffix(trimmed))
         {
             return;
         }
@@ -1338,7 +1339,7 @@ public sealed class EditableRoutePackage
                      .ToList())
         {
             var variants = group
-                .Where(key => !string.IsNullOrEmpty(RouteDisplayHelper.GetVerkehrLabel(key)))
+                .Where(RouteDisplayHelper.HasScheduleVariantSuffix)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
             if (variants.Count < 2)
@@ -1385,177 +1386,20 @@ public sealed class EditableRoutePackage
         foreach (var routeKey in RouteNames.ToList())
         {
             var days = RouteOperatingDaysEditor.GetDaysForRoute(RouteOperatingDaysByRoute, routeKey);
-            if (RouteOperatingDaysEditor.IsConfiguredForAllDays(days))
+            var holidayMode = GetRouteSchoolHolidayMode(routeKey);
+            if (holidayMode == RouteSchoolHolidayMode.Always &&
+                RouteOperatingDaysEditor.IsConfiguredForAllDays(days))
             {
                 continue;
             }
 
             var definition = RouteDisplayHelper.Parse(routeKey);
-            var expectedKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days);
+            var expectedKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days, holidayMode);
             if (!string.Equals(routeKey, expectedKey, StringComparison.Ordinal))
             {
-                RenameRouteKey(routeKey, expectedKey);
+                RenameRouteKey(routeKey, expectedKey, loading: true);
             }
         }
-    }
-
-    private void ConsolidateDuplicateRouteKeys()
-    {
-        // Nur echte Alias-Duplikate zusammenführen (mit/ohne Verkehr-Suffix derselben Tage).
-        // Unterschiedliche Verkehrstage (Mo vs Di) sind getrennte Fahrten und bleiben erhalten.
-        foreach (var mergeGroup in BuildRouteKeyMergeGroups(RouteNames))
-        {
-            var primary = RoutePackageRouteKeyHelper.SelectPrimaryDisplayKey(mergeGroup, StopsByRoute);
-            foreach (var alias in mergeGroup)
-            {
-                if (string.Equals(alias, primary, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                MergeRouteAliasInto(alias, primary);
-            }
-        }
-
-        foreach (var mergeGroup in BuildRouteKeyMergeGroups(StopsByRoute.Keys))
-        {
-            var primary = RoutePackageRouteKeyHelper.SelectPrimaryDisplayKey(mergeGroup, StopsByRoute);
-            foreach (var alias in mergeGroup)
-            {
-                if (string.Equals(alias, primary, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (StopsByRoute.TryGetValue(alias, out var aliasStops) && aliasStops.Count > 0)
-                {
-                    MergeRouteStopBuckets(alias, primary);
-                }
-                else
-                {
-                    StopsByRoute.Remove(alias);
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// Gruppiert Schlüssel zum Mergen: gleicher kanonischer Schlüssel und gleiche Verkehr-Kennung.
-    /// Schlüssel ohne „Verkehr:“ werden nur gemerged, wenn es höchstens eine Verkehr-Variante gibt
-    /// (klassisches Alias mit/ohne Suffix) – nie über mehrere Tagesvarianten hinweg.
-    /// </summary>
-    private static List<List<string>> BuildRouteKeyMergeGroups(IEnumerable<string> keys)
-    {
-        var result = new List<List<string>>();
-        foreach (var canonicalGroup in keys
-                     .Where(k => !string.IsNullOrWhiteSpace(k))
-                     .GroupBy(RouteDisplayHelper.ToCanonicalRouteKey, StringComparer.OrdinalIgnoreCase)
-                     .Where(g => g.Count() > 1))
-        {
-            var aliases = canonicalGroup.Distinct(StringComparer.Ordinal).ToList();
-            var byVerkehr = aliases
-                .GroupBy(RouteDisplayHelper.GetVerkehrLabel, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.Distinct(StringComparer.Ordinal).ToList(), StringComparer.OrdinalIgnoreCase);
-
-            var withVerkehr = byVerkehr
-                .Where(pair => !string.IsNullOrEmpty(pair.Key))
-                .Select(pair => pair.Value)
-                .ToList();
-            byVerkehr.TryGetValue(string.Empty, out var withoutVerkehr);
-            withoutVerkehr ??= [];
-
-            if (withVerkehr.Count == 0)
-            {
-                if (withoutVerkehr.Count > 1)
-                {
-                    result.Add(withoutVerkehr);
-                }
-
-                continue;
-            }
-
-            if (withVerkehr.Count == 1)
-            {
-                // Eine Tagesvariante + ggf. Alias ohne Verkehr-Suffix → zusammenführen.
-                var merged = withVerkehr[0].Concat(withoutVerkehr).Distinct(StringComparer.Ordinal).ToList();
-                if (merged.Count > 1)
-                {
-                    result.Add(merged);
-                }
-
-                continue;
-            }
-
-            // Mehrere unterschiedliche Verkehrstage: nur identische Labels mergen, nie untereinander.
-            foreach (var sameLabel in withVerkehr.Where(list => list.Count > 1))
-            {
-                result.Add(sameLabel);
-            }
-        }
-
-        return result;
-    }
-
-    private void MergeRouteAliasInto(string alias, string primary)
-    {
-        MergeRouteStopBuckets(alias, primary);
-
-        RouteNames.Remove(alias);
-
-        var aliasInterior = RouteInteriorDisplayDestinationEditor.GetForRoute(
-            RouteInteriorDisplayDestinationsByRoute,
-            alias);
-        if (!string.IsNullOrEmpty(aliasInterior) &&
-            string.IsNullOrEmpty(RouteInteriorDisplayDestinationEditor.GetForRoute(
-                RouteInteriorDisplayDestinationsByRoute,
-                primary)))
-        {
-            RouteInteriorDisplayDestinationEditor.SetForRoute(
-                RouteInteriorDisplayDestinationsByRoute,
-                primary,
-                aliasInterior);
-        }
-
-        RouteInteriorDisplayDestinationEditor.RemoveRoute(RouteInteriorDisplayDestinationsByRoute, alias);
-
-        var aliasHint = RouteInteriorHintEditor.GetForRoute(RouteInteriorHintsByRoute, alias);
-        if (!string.IsNullOrEmpty(aliasHint) &&
-            string.IsNullOrEmpty(RouteInteriorHintEditor.GetForRoute(RouteInteriorHintsByRoute, primary)))
-        {
-            RouteInteriorHintEditor.SetForRoute(RouteInteriorHintsByRoute, primary, aliasHint);
-        }
-
-        RouteInteriorHintEditor.RemoveRoute(RouteInteriorHintsByRoute, alias);
-
-        var aliasVoice = RouteAnnouncementVoiceEditor.GetForRoute(RouteAnnouncementVoicesByRoute, alias);
-        if (AnnouncementVoiceFiles.IsVoice2(aliasVoice) &&
-            !AnnouncementVoiceFiles.IsVoice2(
-                RouteAnnouncementVoiceEditor.GetForRoute(RouteAnnouncementVoicesByRoute, primary)))
-        {
-            RouteAnnouncementVoiceEditor.SetForRoute(RouteAnnouncementVoicesByRoute, primary, aliasVoice);
-        }
-
-        RouteAnnouncementVoiceEditor.RemoveRoute(RouteAnnouncementVoicesByRoute, alias);
-        RouteChainIdentityEditor.RenameRouteKey(RouteChainIdentitiesByRoute, alias, primary);
-        AutoScheduleSourceRouteEditor.RenameRouteKey(AutoScheduleSourceByRoute, alias, primary);
-        // Verkehrstage/Datum mitnehmen – sonst landen Alias-Merges wieder bei Mo–So.
-        RouteOperatingDaysEditor.RenameRouteKey(RouteOperatingDaysByRoute, alias, primary);
-        RouteDateRangeEditor.RenameRouteKey(RouteDateRangesByRoute, alias, primary);
-        RouteOperatingDatesEditor.RenameRouteKey(RouteOperatingDatesByRoute, alias, primary);
-        if (!RouteItcsRouteListEditor.IsInItcsRouteList(RoutesExcludedFromItcsRouteList, alias))
-        {
-            RouteItcsRouteListEditor.SetInItcsRouteList(RoutesExcludedFromItcsRouteList, primary, false);
-            RouteItcsRouteListEditor.RemoveRoute(RoutesExcludedFromItcsRouteList, alias);
-        }
-
-        if (RouteMainDeviceOnlyEditor.IsMainDeviceOnly(RoutesMainDeviceOnly, alias))
-        {
-            RouteMainDeviceOnlyEditor.SetMainDeviceOnly(RoutesMainDeviceOnly, primary, true);
-            RouteMainDeviceOnlyEditor.RemoveRoute(RoutesMainDeviceOnly, alias);
-        }
-
-        RouteNavigationMetadataCopy.CopyForRoute(_root, alias, primary);
-        RoutePackagePhoneMetadata.RemoveRouteKeysFromBlocks(_root, alias);
     }
 
     public HashSet<DutyOperatingDay> GetRouteOperatingDays(string routeDisplayKey) =>
@@ -1563,6 +1407,12 @@ public sealed class EditableRoutePackage
 
     public void SetRouteOperatingDays(string routeDisplayKey, IEnumerable<DutyOperatingDay> days) =>
         RouteOperatingDaysEditor.SetDaysForRoute(RouteOperatingDaysByRoute, routeDisplayKey, days);
+
+    public RouteSchoolHolidayMode GetRouteSchoolHolidayMode(string routeDisplayKey) =>
+        RouteSchoolHolidayEditor.GetMode(RouteSchoolHolidayByRoute, routeDisplayKey);
+
+    public void SetRouteSchoolHolidayMode(string routeDisplayKey, RouteSchoolHolidayMode mode) =>
+        RouteSchoolHolidayEditor.SetMode(RouteSchoolHolidayByRoute, routeDisplayKey, mode);
 
     public RouteDateRange GetRouteDateRange(string routeDisplayKey) =>
         RouteDateRangeEditor.GetRangeForRoute(RouteDateRangesByRoute, routeDisplayKey);
@@ -1911,9 +1761,18 @@ public sealed class EditableRoutePackage
                 }
 
                 var days = RouteOperatingDaysEditor.GetDaysForRoute(operatingDays, display);
-                if (!RouteOperatingDaysEditor.IsConfiguredForAllDays(days))
+                var holidayMode = RouteSchoolHolidayEditor.GetMode(RouteSchoolHolidayByRoute, display);
+                if (holidayMode == RouteSchoolHolidayMode.Always)
                 {
-                    display = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days);
+                    holidayMode = RouteSchoolHolidayEditor.GetMode(
+                        RouteSchoolHolidayByRoute,
+                        RouteDisplayHelper.ToDisplayString(definition));
+                }
+
+                if (holidayMode != RouteSchoolHolidayMode.Always ||
+                    !RouteOperatingDaysEditor.IsConfiguredForAllDays(days))
+                {
+                    display = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days, holidayMode);
                 }
 
                 if (RouteNames.Any(existing => RouteDisplayHelper.RouteKeysMatchSameSchedule(existing, display)))
@@ -2275,98 +2134,14 @@ public sealed class EditableRoutePackage
     {
         EnsureEndStopsAreNotStartStops();
 
-        // Nur echte Aliase derselben Verkehrstags-Variante zusammenführen – nie Mo mit Di.
-        foreach (var mergeGroup in BuildRouteKeyMergeGroups(
-                     StopsByRoute.Keys.Concat(RouteNames)))
-        {
-            var stopKeys = mergeGroup
-                .Where(key => StopsByRoute.ContainsKey(key))
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-            if (stopKeys.Count <= 1)
-            {
-                continue;
-            }
-
-            var primary = RoutePackageRouteKeyHelper.SelectPrimaryDisplayKey(stopKeys, StopsByRoute);
-            foreach (var aliasKey in stopKeys)
-            {
-                if (string.Equals(aliasKey, primary, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                MergeRouteStopBuckets(aliasKey, primary);
-            }
-        }
-
-        // Vor dem Speichern sicherstellen, dass Tagesvarianten eigene Buckets haben.
         SplitSharedStopBucketsForDayVariants();
-    }
-
-    private void MergeRouteStopBuckets(string alias, string primary)
-    {
-        if (!StopsByRoute.TryGetValue(alias, out var aliasStops))
-        {
-            return;
-        }
-
-        if (aliasStops.Count == 0)
-        {
-            StopsByRoute.Remove(alias);
-            return;
-        }
-
-        if (!StopsByRoute.TryGetValue(primary, out var primaryStops) || primaryStops.Count == 0)
-        {
-            StopsByRoute[primary] = aliasStops;
-        }
-        else if (!ReferenceEquals(primaryStops, aliasStops))
-        {
-            AppendDistinctStops(primaryStops, aliasStops);
-            StopsByRoute.Remove(alias);
-        }
-        else
-        {
-            StopsByRoute.Remove(alias);
-        }
-
-        if (StopsByRoute.TryGetValue(primary, out var merged))
-        {
-            foreach (var stop in merged)
-            {
-                stop.RouteName = primary;
-            }
-        }
-    }
-
-    private static void AppendDistinctStops(IList<RouteStopItem> target, IEnumerable<RouteStopItem> source)
-    {
-        var seenCodes = new HashSet<string>(
-            target
-                .Select(stop => PlannerStopCode.Normalize(stop.PlannerStopCode))
-                .Where(code => code.Length > 0),
-            StringComparer.Ordinal);
-
-        foreach (var stop in source)
-        {
-            var code = PlannerStopCode.Normalize(stop.PlannerStopCode);
-            if (code.Length > 0)
-            {
-                if (!seenCodes.Add(code))
-                {
-                    continue;
-                }
-            }
-
-            target.Add(stop);
-        }
     }
 
     private string ResolveStopStorageKey(string routeName)
     {
         var trimmed = routeName.Trim();
-        return RoutePackageRouteKeyHelper.ResolveRouteKeyWithStops(trimmed, StopsByRoute) ?? trimmed;
+        EnsureDayVariantStopBucket(trimmed);
+        return trimmed;
     }
 
     private IList<RouteStopItem> GetOrCreateStopList(string storageKey)

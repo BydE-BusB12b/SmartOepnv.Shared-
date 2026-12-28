@@ -24,6 +24,9 @@ public sealed class AddRouteDialog : Window
     private readonly CheckBox _itcsRouteListCheck;
     private readonly CheckBox _mainDeviceOnlyCheck;
     private readonly List<CheckBox> _operatingDayChecks = [];
+    private readonly CheckBox _schoolHolidayOnlyCheck;
+    private readonly CheckBox _schoolHolidayOutsideCheck;
+    private readonly IDictionary<string, RouteSchoolHolidayMode> _schoolHolidayByRoute;
     private readonly TextBox _dateFromBox;
     private readonly TextBox _dateToBox;
     private readonly TextBox _operatingDatesBox;
@@ -33,6 +36,7 @@ public sealed class AddRouteDialog : Window
 
     public RouteDefinition? ResultDefinition { get; private set; }
     public IReadOnlyList<DutyOperatingDay> ResultOperatingDays { get; private set; } = [];
+    public RouteSchoolHolidayMode ResultSchoolHolidayMode { get; private set; }
     public RouteDateRange? ResultDateRange { get; private set; }
     public IReadOnlyList<DateOnly> ResultOperatingDates { get; private set; } = [];
     public string? CopyStopsFromRouteKey { get; private set; }
@@ -69,6 +73,7 @@ public sealed class AddRouteDialog : Window
             package.RouteOperatingDaysByRoute,
             package.RouteDateRangesByRoute,
             package.RouteOperatingDatesByRoute,
+            package.RouteSchoolHolidayByRoute,
             initial,
             copyFromRouteKey,
             editingRouteKey,
@@ -89,6 +94,7 @@ public sealed class AddRouteDialog : Window
         IDictionary<string, HashSet<DutyOperatingDay>> operatingDaysByRoute,
         IDictionary<string, RouteDateRange> dateRangesByRoute,
         IDictionary<string, HashSet<DateOnly>> operatingDatesByRoute,
+        IDictionary<string, RouteSchoolHolidayMode>? schoolHolidayByRoute = null,
         RouteDefinition? initial = null,
         string? copyFromRouteKey = null,
         string? editingRouteKey = null,
@@ -100,6 +106,8 @@ public sealed class AddRouteDialog : Window
     {
         _dateRangesByRoute = dateRangesByRoute;
         _operatingDatesByRoute = operatingDatesByRoute;
+        _schoolHolidayByRoute = schoolHolidayByRoute
+            ?? new Dictionary<string, RouteSchoolHolidayMode>(StringComparer.Ordinal);
         EditingRouteKey = string.IsNullOrWhiteSpace(editingRouteKey) ? null : editingRouteKey.Trim();
         var isEdit = EditingRouteKey is not null;
 
@@ -254,6 +262,52 @@ public sealed class AddRouteDialog : Window
         {
             ApplyOperatingDaysToChecks(
                 RouteOperatingDaysEditor.GetDaysForRoute(operatingDaysByRoute, EditingRouteKey!));
+        }
+
+        form.Children.Add(MakeLabel("Schulferien"));
+        form.Children.Add(new TextBlock
+        {
+            Text = "Nichts angeklickt: der Plan gilt an dem Verkehrstag immer.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = new SolidColorBrush(Color.FromRgb(0xBB, 0xDE, 0xFB)),
+            FontSize = 11,
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+        var holidayWrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        _schoolHolidayOnlyCheck = new CheckBox
+        {
+            Content = "Nur in den Schulferien",
+            Foreground = LabelForeground,
+            Margin = new Thickness(0, 0, 12, 4)
+        };
+        _schoolHolidayOutsideCheck = new CheckBox
+        {
+            Content = "Nur außerhalb der Schulferien",
+            Foreground = LabelForeground,
+            Margin = new Thickness(0, 0, 12, 4)
+        };
+        _schoolHolidayOnlyCheck.Checked += (_, _) =>
+        {
+            if (_schoolHolidayOnlyCheck.IsChecked == true)
+            {
+                _schoolHolidayOutsideCheck.IsChecked = false;
+            }
+        };
+        _schoolHolidayOutsideCheck.Checked += (_, _) =>
+        {
+            if (_schoolHolidayOutsideCheck.IsChecked == true)
+            {
+                _schoolHolidayOnlyCheck.IsChecked = false;
+            }
+        };
+        holidayWrap.Children.Add(_schoolHolidayOnlyCheck);
+        holidayWrap.Children.Add(_schoolHolidayOutsideCheck);
+        form.Children.Add(holidayWrap);
+        if (isEdit)
+        {
+            var holidayMode = RouteSchoolHolidayEditor.GetMode(_schoolHolidayByRoute, EditingRouteKey!);
+            _schoolHolidayOnlyCheck.IsChecked = holidayMode == RouteSchoolHolidayMode.OnlySchoolHolidays;
+            _schoolHolidayOutsideCheck.IsChecked = holidayMode == RouteSchoolHolidayMode.OnlyOutsideSchoolHolidays;
         }
 
         form.Children.Add(MakeLabel("Gültigkeit (optional)"));
@@ -502,7 +556,8 @@ public sealed class AddRouteDialog : Window
         var tripNumber = _tripNumberBox.Text.Trim();
         var passengerLine = _passengerLineBox.Text.Trim();
         var definition = new RouteDefinition(name, lineCourse, tripNumber, passengerLine);
-        var displayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, selectedDays);
+        var holidayMode = ReadSchoolHolidayMode();
+        var displayKey = RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, selectedDays, holidayMode);
         if (!RouteDateRange.TryParse(_dateFromBox.Text, _dateToBox.Text, out var candidateDateRange))
         {
             ShowError("Ungültiges Datum – bitte TT.MM.JJJJ verwenden (von ≤ bis).");
@@ -538,7 +593,9 @@ public sealed class AddRouteDialog : Window
                 selectedDays,
                 candidateDateRange,
                 _operatingDatesByRoute,
-                candidateOperatingDates))
+                candidateOperatingDates,
+                _schoolHolidayByRoute,
+                holidayMode))
         {
             ShowError("Route schon vorhanden (Linie/Kurs, Fahrt, Verkehrstag und/oder Datumsbereich überschneiden sich).");
             return;
@@ -546,6 +603,7 @@ public sealed class AddRouteDialog : Window
 
         ResultDefinition = definition;
         ResultOperatingDays = selectedDays.ToList();
+        ResultSchoolHolidayMode = holidayMode;
         ResultDateRange = candidateDateRange.IsRestricted ? candidateDateRange : null;
         ResultOperatingDates = candidateOperatingDates;
         ResultItcsRouteListEnabled = _itcsRouteListCheck.IsChecked == true;
@@ -556,6 +614,13 @@ public sealed class AddRouteDialog : Window
         DialogResult = true;
         Close();
     }
+
+    private RouteSchoolHolidayMode ReadSchoolHolidayMode() =>
+        _schoolHolidayOnlyCheck.IsChecked == true
+            ? RouteSchoolHolidayMode.OnlySchoolHolidays
+            : _schoolHolidayOutsideCheck.IsChecked == true
+                ? RouteSchoolHolidayMode.OnlyOutsideSchoolHolidays
+                : RouteSchoolHolidayMode.Always;
 
     private HashSet<DutyOperatingDay> GetSelectedOperatingDays() =>
         _operatingDayChecks

@@ -137,7 +137,7 @@ public static class DutyTemplateStopNameHelper
         return text;
     }
 
-    private static string NormalizeForMatch(string? stop)
+    public static string NormalizeForMatch(string? stop)
     {
         if (string.IsNullOrWhiteSpace(stop))
         {

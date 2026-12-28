@@ -125,7 +125,12 @@ public static class RoutePathNavReuseFinder
                         SourceFirstListIndex = srcFirst,
                         SourceLastListIndex = srcLast,
                         StopLabels = targetSeq.Skip(tgtStart).Take(tgtLen).Select(s => s.Label).ToList(),
-                        SnappedEdgeCount = edgeCount
+                        SnappedEdgeCount = edgeCount,
+                        NavDataFingerprint = RoutePathNavReuseGraph.FingerprintNavData(
+                            sourceDraft,
+                            sourceStops,
+                            srcFirst,
+                            srcLast)
                     });
                 }
             }
@@ -133,8 +138,9 @@ public static class RoutePathNavReuseFinder
     }
 
     /// <summary>
-    /// Pro Ziel-Abschnitt alle Quell-Routen (sortiert nach Qualität). Kürzere überlappende
-    /// Abschnitte entfallen; bei gleichem Abschnitt bleiben Alternativen (z. B. Fahrt 2112 vs. 2064).
+    /// Pro Ziel-Abschnitt die Quell-Routen (sortiert nach Qualität). Kürzere überlappende
+    /// Abschnitte entfallen. Dieselbe Strecke mit demselben Fahrweg steht nur einmal;
+    /// abweichende Navidaten bleiben als Alternative stehen.
     /// </summary>
     private static List<RoutePathNavReuseCandidate> SelectCandidatesForDialog(
         List<RoutePathNavReuseCandidate> all)
@@ -169,6 +175,11 @@ public static class RoutePathNavReuseFinder
                 .Take(40)
                 .ToList();
 
+            var seenNav = new HashSet<string>(StringComparer.Ordinal);
+            orderedSources = orderedSources
+                .Where(m => m.NavDataFingerprint.Length == 0 || seenNav.Add(m.NavDataFingerprint))
+                .ToList();
+
             for (var i = 0; i < orderedSources.Count; i++)
             {
                 var m = orderedSources[i];
@@ -181,6 +192,7 @@ public static class RoutePathNavReuseFinder
                     SourceLastListIndex = m.SourceLastListIndex,
                     StopLabels = m.StopLabels,
                     SnappedEdgeCount = m.SnappedEdgeCount,
+                    NavDataFingerprint = m.NavDataFingerprint,
                     IsPreferredDefault = i == 0
                 });
             }

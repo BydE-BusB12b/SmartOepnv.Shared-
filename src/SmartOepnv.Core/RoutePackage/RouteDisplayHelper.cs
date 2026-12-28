@@ -10,6 +10,7 @@ public static class RouteDisplayHelper
     private static readonly ConcurrentDictionary<string, RouteDefinition> ParsedRoutes = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, string> CanonicalKeys = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, string> VerkehrLabels = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, string> SchoolHolidayLabels = new(StringComparer.Ordinal);
 
     private static readonly Regex LegacyLineCourseSuffix = new(
         @"\(Linie:\s*([^,]+),\s*Fahrt:\s*([^)]+)\)\s*$",
@@ -55,30 +56,46 @@ public static class RouteDisplayHelper
     /// <summary>Anzeigename inkl. Verkehrstags-Kennung bei Teiltages-Routen.</summary>
     public static string ToDisplayStringWithOperatingDays(
         RouteDefinition route,
-        IReadOnlyCollection<DutyOperatingDay> operatingDays)
+        IReadOnlyCollection<DutyOperatingDay> operatingDays,
+        RouteSchoolHolidayMode schoolHolidayMode = RouteSchoolHolidayMode.Always)
     {
         var baseDisplay = ToDisplayString(route);
-        if (string.IsNullOrEmpty(baseDisplay) ||
-            RouteOperatingDaysEditor.IsConfiguredForAllDays(operatingDays))
+        if (string.IsNullOrEmpty(baseDisplay))
         {
             return baseDisplay;
         }
 
-        var label = DutyOperatingDayHelper.FormatDisplay(operatingDays);
-        if (string.IsNullOrEmpty(label))
+        var extras = new List<string>();
+        if (!RouteOperatingDaysEditor.IsConfiguredForAllDays(operatingDays))
+        {
+            var label = DutyOperatingDayHelper.FormatDisplay(operatingDays);
+            if (!string.IsNullOrEmpty(label))
+            {
+                extras.Add($"Verkehr: {label}");
+            }
+        }
+
+        var holidayLabel = RouteSchoolHolidayModeText.DisplayLabel(schoolHolidayMode);
+        if (!string.IsNullOrEmpty(holidayLabel))
+        {
+            extras.Add($"Ferien: {holidayLabel}");
+        }
+
+        if (extras.Count == 0)
         {
             return baseDisplay;
         }
 
+        var suffix = string.Join(", ", extras);
         if (!baseDisplay.Contains('('))
         {
-            return $"{baseDisplay} (Verkehr: {label})";
+            return $"{baseDisplay} ({suffix})";
         }
 
         var closeIndex = baseDisplay.LastIndexOf(')');
         return closeIndex < 0
-            ? $"{baseDisplay} (Verkehr: {label})"
-            : baseDisplay[..closeIndex] + $", Verkehr: {label})";
+            ? $"{baseDisplay} ({suffix})"
+            : baseDisplay[..closeIndex] + $", {suffix})";
     }
 
     /// <summary>
@@ -116,6 +133,12 @@ public static class RouteDisplayHelper
         if (!string.IsNullOrEmpty(traffic))
         {
             parts.Add($"Verkehr: {traffic}");
+        }
+
+        var holiday = GetSchoolHolidayLabel(text);
+        if (!string.IsNullOrEmpty(holiday))
+        {
+            parts.Add($"Ferien: {holiday}");
         }
 
         var name = (parsed.Name ?? string.Empty).Trim();
@@ -170,7 +193,9 @@ public static class RouteDisplayHelper
         }
 
         var shortDays = DutyOperatingDayHelper.FormatShort(days);
-        return string.IsNullOrEmpty(shortDays) ? head : $"{head} {shortDays}";
+        var holiday = GetSchoolHolidayLabel(text);
+        var labeled = string.IsNullOrEmpty(shortDays) ? head : $"{head} {shortDays}";
+        return string.IsNullOrEmpty(holiday) ? labeled : $"{labeled} {holiday}";
     }
 
     private static string StripLeadingLineCourse(string name, string lineCourse)
@@ -193,6 +218,18 @@ public static class RouteDisplayHelper
     /// <summary>Verkehrstags-Kennung aus dem Anzeigeschlüssel (leer = keine / alle Tage).</summary>
     public static string GetVerkehrLabel(string? displayString) =>
         VerkehrLabels.GetOrAdd(displayString ?? string.Empty, static text => ExtractVerkehrLabel(text));
+
+    /// <summary>Ferienkennung aus dem Anzeigeschlüssel (leer = gilt immer).</summary>
+    public static string GetSchoolHolidayLabel(string? displayString) =>
+        SchoolHolidayLabels.GetOrAdd(displayString ?? string.Empty, static text => ExtractPrefixedLabel(text, "Ferien:"));
+
+    public static RouteSchoolHolidayMode GetSchoolHolidayMode(string? displayString) =>
+        RouteSchoolHolidayModeText.ParseLabel(GetSchoolHolidayLabel(displayString));
+
+    /// <summary>Verkehrs- oder Ferienkennung – solche Schlüssel teilen keine Haltestellenliste.</summary>
+    public static bool HasScheduleVariantSuffix(string? displayString) =>
+        !string.IsNullOrEmpty(GetVerkehrLabel(displayString)) ||
+        GetSchoolHolidayMode(displayString) != RouteSchoolHolidayMode.Always;
 
     private static string ExtractVerkehrLabel(string displayString)
     {
@@ -267,7 +304,8 @@ public static class RouteDisplayHelper
     /// </summary>
     public static bool RouteKeysMatchSameSchedule(string? left, string? right) =>
         RouteKeysMatch(left, right) &&
-        VerkehrLabelsMatch(left, right);
+        VerkehrLabelsMatch(left, right) &&
+        GetSchoolHolidayMode(left) == GetSchoolHolidayMode(right);
 
     /// <summary>
     /// „Mo-Fr“ und „Montag-Freitag“ sind dieselbe Kennung.
@@ -516,7 +554,9 @@ public static class RouteDisplayHelper
         IReadOnlyCollection<DutyOperatingDay> candidateDays,
         RouteDateRange? candidateDateRange,
         IDictionary<string, HashSet<DateOnly>>? operatingDatesByRoute = null,
-        IReadOnlyCollection<DateOnly>? candidateOperatingDates = null)
+        IReadOnlyCollection<DateOnly>? candidateOperatingDates = null,
+        IDictionary<string, RouteSchoolHolidayMode>? schoolHolidayByRoute = null,
+        RouteSchoolHolidayMode candidateHolidayMode = RouteSchoolHolidayMode.Always)
     {
         var lineCourse = NormalizeLineCourse(candidate.LineCourse);
         var trip = NormalizeTripNumber(candidate.TripNumber);
@@ -556,6 +596,14 @@ public static class RouteDisplayHelper
                 ? null
                 : RouteOperatingDatesEditor.GetDatesForRoute(operatingDatesByRoute, key);
             if (!RouteOperatingDatesEditor.DateListsOverlap(existingDates, candidateOperatingDates))
+            {
+                continue;
+            }
+
+            var existingHoliday = schoolHolidayByRoute is null
+                ? GetSchoolHolidayMode(key)
+                : RouteSchoolHolidayEditor.GetMode(schoolHolidayByRoute, key);
+            if (!RouteSchoolHolidayModeText.Overlaps(existingHoliday, candidateHolidayMode))
             {
                 continue;
             }
@@ -616,10 +664,42 @@ public static class RouteDisplayHelper
         }
 
         // Gleiche Linie/Fahrt/Name, aber z. B. „Verkehr: Dienstag“ vs. „Montag…“ getrennt halten.
-        return string.Compare(
+        var dayCompare = string.Compare(
             GetVerkehrLabel(route1),
             GetVerkehrLabel(route2),
             StringComparison.OrdinalIgnoreCase);
+        return dayCompare != 0
+            ? dayCompare
+            : string.Compare(
+                GetSchoolHolidayLabel(route1),
+                GetSchoolHolidayLabel(route2),
+                StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ExtractPrefixedLabel(string displayString, string prefix)
+    {
+        var text = (displayString ?? string.Empty).Trim();
+        var nameEndIndex = text.IndexOf('(');
+        if (nameEndIndex < 0)
+        {
+            return string.Empty;
+        }
+
+        var infoStartIndex = nameEndIndex + 1;
+        var infoEndIndex = text.LastIndexOf(')');
+        var info = infoEndIndex > infoStartIndex
+            ? text[infoStartIndex..infoEndIndex]
+            : string.Empty;
+        foreach (var part in info.Split(','))
+        {
+            var trimmed = part.Trim();
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return trimmed[prefix.Length..].Trim();
+            }
+        }
+
+        return string.Empty;
     }
 
     private static (string LineCourse, string TripNumber) ExtractLineCourseAndTrip(string route)

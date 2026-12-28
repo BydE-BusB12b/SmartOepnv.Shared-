@@ -302,7 +302,10 @@ public static class RouteStopEditorCatalog
             {
                 var days = editor.GetRouteOperatingDays(route);
                 var definition = RouteDisplayHelper.Parse(route);
-                return RouteDisplayHelper.ToDisplayStringWithOperatingDays(definition, days);
+                return RouteDisplayHelper.ToDisplayStringWithOperatingDays(
+                    definition,
+                    days,
+                    editor.GetRouteSchoolHolidayMode(route));
             })
             .Where(display =>
                 !string.IsNullOrWhiteSpace(display) &&

@@ -207,7 +207,9 @@
                                 FocusVisualStyle="{x:Null}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <ContentPresenter />
+                                    <Border Background="{TemplateBinding Background}">
+                                        <ContentPresenter />
+                                    </Border>
                                 </ControlTemplate>
                             </Button.Template>
                             <Image Source="pack://application:,,,/SmartOepnv.AppShared;component/Assets/kiara.png"
@@ -382,6 +384,46 @@
                     </Grid>
                 </materialDesign:Card>
             </Grid>
+
+            <Popup x:Name="MascotHelpPopup"
+                   PlacementTarget="{Binding ElementName=MascotButton}"
+                   Placement="Right"
+                   HorizontalOffset="6"
+                   StaysOpen="False"
+                   AllowsTransparency="True">
+                <Border Width="360" Padding="16"
+                        Background="{StaticResource SmartSurfaceBrush}"
+                        BorderBrush="{StaticResource SmartAccentBrush}"
+                        BorderThickness="1" CornerRadius="12"
+                        PreviewKeyDown="MascotHelp_OnPreviewKeyDown">
+                    <StackPanel>
+                        <TextBlock Text="Planer-Hilfe" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock Text="Was möchtest du im Planer tun?" Margin="0,8,0,4" />
+                        <TextBox x:Name="MascotHelpSearch"
+                                 AutomationProperties.Name="Planer-Hilfe durchsuchen"
+                                 TextChanged="MascotHelpSearch_OnTextChanged" />
+                        <TextBlock x:Name="MascotHelpEmpty" Margin="0,10,0,0"
+                                   Text="Keine passende Hilfe gefunden. Probiere zum Beispiel „Dienstplan“ oder „Routen“."
+                                   TextWrapping="Wrap" Visibility="Collapsed" />
+                        <ScrollViewer x:Name="MascotHelpResultsScroll" Visibility="Collapsed"
+                                      MaxHeight="320" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                            <ItemsControl x:Name="MascotHelpResults">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,14">
+                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Guidance}" Margin="0,3,0,6" TextWrapping="Wrap" />
+                                            <Button Content="{Binding OpenLabel}" Tag="{Binding Target}"
+                                                    HorizontalAlignment="Left"
+                                                    Click="MascotHelpOpen_OnClick" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+            </Popup>
 
             <Popup x:Name="MascotPopup"
                    PlacementTarget="{Binding ElementName=MascotButton}"

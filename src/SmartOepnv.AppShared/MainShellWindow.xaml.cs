@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using SmartOepnv.AppShared.Helpers;
 using SmartOepnv.AppShared.Models;
 using SmartOepnv.AppShared.ViewModels;
@@ -182,6 +184,32 @@ public partial class MainShellWindow : Window
     private bool _closeHandlerRunning;
     private int _mascotLine = -1;
     private int _mascotWeatherState;
+    private readonly DispatcherTimer _mascotClickTimer = new();
+    private static readonly HashSet<string> MascotHelpCommonWords = new(StringComparer.CurrentCultureIgnoreCase)
+    {
+        "ich", "wir", "wie", "wo", "was", "kann", "können", "man", "einen", "eine", "ein", "den", "die", "das", "im", "planer"
+    };
+    private static readonly Dictionary<string, (string Title, string Keywords, string Guidance)> MascotHelpTopics = new()
+    {
+        ["Dienstvorlagen"] = ("Dienstplan erstellen",
+            "dienst planen dienstschablone fahrplan erstellen importieren pdf",
+            "Klicke auf „Neu“. Öffne dann eine Fahrplan-Datei oder füge die Fahrten einzeln hinzu. Ergänze Dienstnummer und Betriebstag und speichere die Vorlage."),
+        ["Vorlagen-Bibliothek"] = ("Gespeicherte Dienstvorlagen finden",
+            "dienstplan vorlage suchen laden pdf exportieren",
+            "Öffne die Vorlagen-Bibliothek, um gespeicherte Dienste einzusehen oder als PDF auszugeben."),
+        ["Fahrerdisposition"] = ("Fahrerdisposition",
+            "personaldisposition personalplanung fahrer einteilen",
+            "Öffne die Fahrerdisposition, um Fahrerinnen und Fahrer einzuteilen.")
+    };
+
+    private sealed record MascotHelpResult(NavigationItem Target, string Title, string Guidance)
+    {
+        public string OpenLabel => $"{Target.Title} öffnen";
+    }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
+
     private Task<string?>? _mascotWeatherTask;
     private static readonly HttpClient MascotWeatherHttp = new()
     {
@@ -202,6 +230,13 @@ public partial class MainShellWindow : Window
 
         if (AppServices.IsPlannerApp)
         {
+            MascotButton.ToolTip = "Kiara · Doppelklick für die Planer-Hilfe";
+            _mascotClickTimer.Tick += (_, _) =>
+            {
+                _mascotClickTimer.Stop();
+                ShowMascotLine();
+            };
+            Closed += (_, _) => _mascotClickTimer.Stop();
             _idleLogoutMonitor = new PlanerIdleLogoutMonitor();
             _idleLogoutMonitor.IdleTimeoutReached += OnIdleLogoutAsync;
             _idleLogoutMonitor.CountdownChanged += OnIdleCountdownChanged;
@@ -235,6 +270,94 @@ public partial class MainShellWindow : Window
     }
 
     private void MascotButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (!AppServices.IsPlannerApp)
+        {
+            ShowMascotLine();
+            return;
+        }
+
+        if (!_mascotClickTimer.IsEnabled)
+        {
+            _mascotClickTimer.Interval = TimeSpan.FromMilliseconds(GetDoubleClickTime());
+            _mascotClickTimer.Start();
+            return;
+        }
+
+        _mascotClickTimer.Stop();
+        MascotPopup.IsOpen = false;
+        MascotHelpSearch.Clear();
+        RefreshMascotHelp();
+        MascotHelpPopup.IsOpen = true;
+        MascotHelpSearch.Focus();
+    }
+
+    private void MascotHelpSearch_OnTextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (MascotHelpPopup?.IsOpen == true)
+            RefreshMascotHelp();
+    }
+
+    private void RefreshMascotHelp()
+    {
+        if (DataContext is not MainViewModel viewModel)
+            return;
+
+        var terms = MascotHelpSearch.Text.Split(
+            [' ', '\t', ',', '.', '?', '!'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(term => !MascotHelpCommonWords.Contains(term))
+            .ToArray();
+        if (terms.Length == 0)
+        {
+            MascotHelpResults.ItemsSource = null;
+            MascotHelpResultsScroll.Visibility = Visibility.Collapsed;
+            MascotHelpEmpty.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var items = viewModel.NavigationMenu.SelectMany<object, (NavigationItem Item, string Group)>(entry => entry switch
+        {
+            NavigationItem item => new[] { (item, string.Empty) },
+            NavigationGroup group => group.Children.Select(item => (item, group.Title)),
+            _ => Array.Empty<(NavigationItem, string)>()
+        });
+        var results = new List<MascotHelpResult>();
+        foreach (var (item, group) in items)
+        {
+            MascotHelpTopics.TryGetValue(item.Title, out var topic);
+
+            var searchable = $"{group} {item.Title} {item.Description} {topic.Title} {topic.Keywords}";
+            if (terms.All(term => searchable.Contains(term, StringComparison.CurrentCultureIgnoreCase)))
+                results.Add(new MascotHelpResult(item, topic.Title ?? item.Title, topic.Guidance ?? item.Description ?? item.Title));
+        }
+
+        MascotHelpResults.ItemsSource = results;
+        MascotHelpResultsScroll.Visibility = results.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        MascotHelpEmpty.Visibility = results.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void MascotHelpOpen_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: NavigationItem target } ||
+            DataContext is not MainViewModel viewModel ||
+            !viewModel.SelectNavigationCommand.CanExecute(target))
+            return;
+
+        MascotHelpPopup.IsOpen = false;
+        viewModel.SelectNavigationCommand.Execute(target);
+    }
+
+    private void MascotHelp_OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape)
+            return;
+
+        MascotHelpPopup.IsOpen = false;
+        MascotButton.Focus();
+        e.Handled = true;
+    }
+
+    private void ShowMascotLine()
     {
         if (_mascotWeatherState == 0)
         {
@@ -270,6 +393,12 @@ public partial class MainShellWindow : Window
         catch
         {
             line = null;
+        }
+
+        if (MascotHelpPopup.IsOpen)
+        {
+            _mascotWeatherState = 0;
+            return;
         }
 
         MascotLine.Text = string.IsNullOrWhiteSpace(line)
@@ -344,6 +473,10 @@ public partial class MainShellWindow : Window
         }
 
         _mascotWeatherTask ??= LoadMascotWeatherAsync();
+        if (AppServices.IsPlannerApp)
+        {
+            _ = NrwSchoolHolidayStore.EnsureCurrentYearAsync();
+        }
 
         if (AppServices.IsPlannerApp && AppServices.PlanerSession?.IsLoggedIn == true)
         {

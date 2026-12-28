@@ -52,6 +52,8 @@ public static class LiteRouteUpdateMerge
 
         RouteOperatingDaysEditor.RootFieldName,
 
+        RouteSchoolHolidayEditor.RootFieldName,
+
         RouteDateRangeEditor.RootFieldName,
 
         RouteOperatingDatesEditor.RootFieldName,

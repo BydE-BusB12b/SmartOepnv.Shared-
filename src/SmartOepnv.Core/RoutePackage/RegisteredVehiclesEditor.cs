@@ -366,6 +366,20 @@ public static class RegisteredVehiclesEditor
 
     {
 
+        KomNumber = obj["komNumber"]?.GetValue<string>() ?? string.Empty,
+        
+OutsideProtocol = obj["outsideProtocol"]?.GetValue<string>() ?? string.Empty,
+        
+InsideProtocol = obj["insideProtocol"]?.GetValue<string>() ?? string.Empty,
+        
+OutsideTransport = obj["outsideTransport"]?.GetValue<string>() ?? string.Empty,
+        
+InsideTransport = obj["insideTransport"]?.GetValue<string>() ?? string.Empty,
+        ZblPhone = obj["zblPhone"]?.GetValue<string>() ?? string.Empty,
+        
+MainPhones = obj["mainPhones"]?.GetValue<string>() ?? string.Empty,
+        
+KomSettings = obj["komSettings"]?.GetValue<string>() ?? string.Empty,
         Name = obj["name"]?.GetValue<string>() ?? string.Empty,
 
         PhoneNumber = obj["phoneNumber"]?.GetValue<string>() ?? string.Empty,
@@ -393,6 +407,14 @@ public static class RegisteredVehiclesEditor
         ["name"] = v.Name,
 
         ["phoneNumber"] = v.PhoneNumber,
+        ["zblPhone"] = v.ZblPhone,
+        ["mainPhones"] = v.MainPhones,
+        ["komSettings"] = v.KomSettings,
+        ["komNumber"] = v.KomNumber,
+        ["outsideProtocol"] = v.OutsideProtocol,
+        ["insideProtocol"] = v.InsideProtocol,
+        ["outsideTransport"] = v.OutsideTransport,
+        ["insideTransport"] = v.InsideTransport,
 
         ["personnelNumber"] = v.PersonnelNumber,
 

@@ -303,13 +303,20 @@ public static class RoutePathDraftRepair
     /// <summary>
     /// Volle Bereinigung inkl. Shape-Neubau. true = Integritätsprüfung danach ok.
     /// </summary>
-    public static bool TryRepair(RoutePathDraft draft)
+    public static bool TryRepair(RoutePathDraft draft) => TryRepair(draft, out _);
+
+    public static bool TryRepair(RoutePathDraft draft, out int reversedConnections)
     {
+        reversedConnections = 0;
         NormalizeReuseNodeIds(draft);
-        PruneFarManualWaypoints(draft);
         RoutePathDraftMutator.DeduplicateSegmentsByEdge(draft);
         DeduplicateLogicalEdges(draft);
-        ReorderSegmentsAsSinglePath(draft);
+        if (!TryOrientCompletePath(draft, out reversedConnections) &&
+            !RoutePathSegmentOrdering.TryOrderCompletePath(draft))
+        {
+            PruneFarManualWaypoints(draft);
+            ReorderSegmentsAsSinglePath(draft);
+        }
         ClearBloatedEdgePolylines(draft);
         RoutePathDraftMutator.PruneOrphanEdgeSnaps(draft);
         RoutePathSnapOrchestrator.RebuildMergedShapeAndManeuvers(draft);
@@ -324,6 +331,73 @@ public static class RoutePathDraftRepair
         }
 
         return RoutePathDraftIntegrity.Evaluate(draft).Count == 0;
+    }
+
+    private static bool TryOrientCompletePath(RoutePathDraft draft, out int reversedConnections)
+    {
+        reversedConnections = 0;
+        var stops = draft.Nodes.Where(n => n.Type == RoutePathNodeType.STOP).OrderBy(StopListIndex).ToList();
+        if (stops.Count < 2)
+        {
+            return false;
+        }
+
+        var incident = draft.Segments
+            .SelectMany(s => new[] { (NodeId: s.FromNodeId, Segment: s), (NodeId: s.ToNodeId, Segment: s) })
+            .ToLookup(e => e.NodeId, e => e.Segment, StringComparer.Ordinal);
+        var start = incident[stops[0].Id].Count() == 1 ? stops[0].Id : "announcement_0";
+        var end = stops[^1].Id;
+        if (incident[start].Count() != 1 || incident[end].Count() != 1 ||
+            incident.Any(group => group.Key != start && group.Key != end && group.Count() != 2))
+        {
+            return false;
+        }
+
+        var ordered = new List<RoutePathSegment>();
+        var reversed = new List<RoutePathSegment>();
+        var seen = new HashSet<RoutePathSegment>();
+        var current = start;
+        while (current != end)
+        {
+            var edge = incident[current].FirstOrDefault(s => !seen.Contains(s));
+            if (edge is null)
+            {
+                return false;
+            }
+
+            seen.Add(edge);
+            if (edge.FromNodeId != current)
+            {
+                reversed.Add(edge);
+                ordered.Add(new RoutePathSegment { FromNodeId = current, ToNodeId = edge.FromNodeId });
+            }
+            else
+            {
+                ordered.Add(edge);
+            }
+
+            current = ordered[^1].ToNodeId;
+        }
+
+        if (ordered.Count != draft.Segments.Count)
+        {
+            return false;
+        }
+
+        foreach (var edge in reversed)
+        {
+            // Straßenführung und Abbiegehinweise sind richtungsabhängig.
+            RoutePathDraftMutator.ClearEdgeSnap(draft, RoutePathDraft.SegmentEdgeKey(edge.FromNodeId, edge.ToNodeId));
+        }
+
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].Order = i + 1;
+        }
+
+        draft.Segments = ordered;
+        reversedConnections = reversed.Count;
+        return true;
     }
 
     /// <summary>

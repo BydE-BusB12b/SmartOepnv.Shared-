@@ -55,6 +55,54 @@ internal static class RoutePathNavReuseGraph
         int toListIdx) =>
         CollectSnappedSegmentsBetween(draft, stops, fromListIdx, toListIdx).Count;
 
+    /// <summary>
+    /// Fingerabdruck des Fahrwegs zwischen zwei Haltestellen.
+    /// Knoten-Ids zählen nicht: kopierte Fahrten mit gleicher Linie gelten als gleich.
+    /// </summary>
+    internal static string FingerprintNavData(
+        RoutePathDraft draft,
+        IList<RouteStopItem> stops,
+        int fromListIdx,
+        int toListIdx)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var seg in CollectSegmentsForCopy(draft, stops, fromListIdx, toListIdx))
+        {
+            if (!HasNavData(draft, seg))
+            {
+                continue;
+            }
+
+            var key = RoutePathDraft.SegmentEdgeKey(seg.FromNodeId, seg.ToNodeId);
+            sb.Append(draft.RoadBusStraightEdgeKeys.Contains(key) ? 'B' : 'R');
+            if (draft.RoadSegmentPolylines.TryGetValue(key, out var poly))
+            {
+                foreach (var point in poly)
+                {
+                    sb.Append(point.Lat.ToString("0.00000", System.Globalization.CultureInfo.InvariantCulture));
+                    sb.Append(',');
+                    sb.Append(point.Lon.ToString("0.00000", System.Globalization.CultureInfo.InvariantCulture));
+                    sb.Append(';');
+                }
+            }
+
+            if (draft.RoadSegmentManeuvers.TryGetValue(key, out var maneuvers))
+            {
+                foreach (var maneuver in maneuvers)
+                {
+                    sb.Append(maneuver.Instruction);
+                    sb.Append('/');
+                    sb.Append(maneuver.NavSymbolType);
+                    sb.Append(';');
+                }
+            }
+
+            sb.Append('|');
+        }
+
+        return sb.ToString();
+    }
+
     private static void AppendTerminalNavSegments(
         RoutePathDraft draft,
         IReadOnlyDictionary<string, RoutePathNode> nodeById,

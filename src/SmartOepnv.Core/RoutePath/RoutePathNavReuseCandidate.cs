@@ -13,6 +13,9 @@ public sealed class RoutePathNavReuseCandidate
     public required IReadOnlyList<string> StopLabels { get; init; }
     public int SnappedEdgeCount { get; init; }
 
+    /// <summary>Gleicher Fahrweg (Koordinaten und Manöver), unabhängig von der Quellfahrt.</summary>
+    public string NavDataFingerprint { get; init; } = string.Empty;
+
     /// <summary>Beste Quelle für diesen Ziel-Abschnitt (Standard-Häkchen im Dialog).</summary>
     public bool IsPreferredDefault { get; init; }
 

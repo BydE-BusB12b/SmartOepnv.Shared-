@@ -612,6 +612,7 @@ public partial class RoutePathEditorViewModel : ObservableObject
                     SetSelectedSegment(added.FromNodeId, added.ToNodeId, segmentOrder: added.Order);
                     StatusMessage =
                         $"Gelbe Verbindung #{added.Order} ({added.FromNodeId} → {added.ToNodeId}) – jetzt snappen.";
+                    PushDraftToMap();
                     return true;
                 }
             }
@@ -833,6 +834,7 @@ public partial class RoutePathEditorViewModel : ObservableObject
         }
 
         RoutePathSegmentOrdering.ApplyOrderForNewEdge(_draft, from, to);
+        RoutePathSnapOrchestrator.RebuildMergedShapeAndManeuvers(_draft);
         _lastManualConnectFrom = from;
         _lastManualConnectTo = to;
         SetActiveEditSegmentOrder(seg.Order);
@@ -985,11 +987,24 @@ public partial class RoutePathEditorViewModel : ObservableObject
         }
 
         PushUndoSnapshot();
-        var ok = RoutePathDraftRepair.TryRepair(_draft);
+        var ok = RoutePathDraftRepair.TryRepair(_draft, out var reversedConnections);
+        if (reversedConnections > 0)
+        {
+            var open = _draft.Segments.FirstOrDefault(IsSegmentOpen);
+            if (open is not null)
+            {
+                CommitSegmentEditTarget(open);
+            }
+        }
+
         RefreshIntegrityWarning();
         StatusMessage = ok
             ? $"Fahrweg bereinigt · {RoutePathDraftIntegrity.FormatLengthSummary(_draft)}."
             : $"Bereinigung ausgeführt – bitte prüfen: {IntegrityWarning ?? RoutePathDraftIntegrity.FormatLengthSummary(_draft)}";
+        if (reversedConnections > 0)
+        {
+            StatusMessage += $" Richtung korrigiert: {reversedConnections}. Gelbe Verbindungen mit „Straße snappen“ neu snappen.";
+        }
         MarkDraftDirty();
         PushDraftToMap();
         PersistDraftOverwrite(ok ? " – lokal gespeichert." : " – Stand gespeichert (bitte Fahrweg prüfen).");
@@ -2018,17 +2033,15 @@ public partial class RoutePathEditorViewModel : ObservableObject
         StatusMessage = $"Straßensnap für Segment #{segment.Order} (Knoten {from} → {to})…";
         try
         {
-            if (IsSegmentOpen(segment))
-            {
-                RoutePathSegmentOrdering.ApplyOrderForNewEdge(_draft, from, to);
-            }
+            RoutePathSegmentOrdering.TryOrderCompletePath(_draft);
 
             PrepareSegmentForResnap(segment);
             RoutePathSnapOrchestrator.CorrectionMemoryPackageRoot = AppServices.Routes.Editor.PackageRoot;
             await RoutePathSnapOrchestrator.SnapSegmentAsync(_draft, from, to, _osrm);
-            CommitSegmentEditTarget(segment);
             var key = RoutePathDraft.SegmentEdgeKey(from, to);
             _edgesNeedingResnap.Remove(key);
+            var next = _draft.Segments.FirstOrDefault(s => s != segment && IsSegmentOpen(s));
+            CommitSegmentEditTarget(next ?? segment);
             var ptCount = _draft.RoadSegmentPolylines.TryGetValue(key, out var poly) ? poly.Count : 0;
             StatusMessage =
                 $"Segment #{segment.Order} ({from} → {to}) gesnappt – {ptCount} Straßenpunkte.";

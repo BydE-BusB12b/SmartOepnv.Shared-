@@ -234,7 +234,16 @@
                                FontSize="14"
                                Margin="0,0,0,8"
                                Foreground="{StaticResource SmartPrimaryBrush}" />
-                    <TextBlock Text="Haltestellen" FontWeight="SemiBold" FontSize="16" Margin="0,0,0,8" />
+                    <WrapPanel Margin="0,0,0,8">
+                        <TextBlock Text="Haltestellen" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center" />
+                        <TextBlock Text="Stammroute" Margin="24,0,12,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                        <CheckBox Content="Hinfahrt" IsChecked="{Binding IsOutboundTrunk, Mode=TwoWay}"
+                                  IsEnabled="{Binding CanUseOutbound}" ToolTip="{Binding OutboundHint}"
+                                  ToolTipService.ShowOnDisabled="True" Margin="0,0,16,0" />
+                        <CheckBox Content="Rückfahrt" IsChecked="{Binding IsReturnTrunk, Mode=TwoWay}"
+                                  IsEnabled="{Binding CanUseReturn}" ToolTip="{Binding ReturnHint}"
+                                  ToolTipService.ShowOnDisabled="True" />
+                    </WrapPanel>
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -330,6 +339,23 @@
                                        FontSize="11"
                                        Margin="0,0,0,10"
                                        Visibility="{Binding HasRouteOperatingDaysDisplay, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <TextBlock Text="Schulferien"
+                                       FontWeight="SemiBold"
+                                       FontSize="12"
+                                       Margin="0,0,0,4" />
+                            <TextBlock Text="Nichts angeklickt: der Plan gilt an dem Verkehrstag immer. NRW-Schulferien holt der Planer einmal im Jahr."
+                                       Opacity="0.7"
+                                       FontSize="10"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,6" />
+                            <WrapPanel Margin="0,0,0,10">
+                                <CheckBox Content="Nur in den Schulferien"
+                                          IsChecked="{Binding RouteOnlySchoolHolidays, Mode=TwoWay}"
+                                          Margin="0,0,12,4" />
+                                <CheckBox Content="Nur außerhalb der Schulferien"
+                                          IsChecked="{Binding RouteOnlyOutsideSchoolHolidays, Mode=TwoWay}"
+                                          Margin="0,0,12,4" />
+                            </WrapPanel>
                             <TextBlock Text="Gültigkeit (optional)"
                                        FontWeight="SemiBold"
                                        FontSize="12"

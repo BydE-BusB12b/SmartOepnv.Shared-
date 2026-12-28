@@ -59,8 +59,9 @@ public sealed class RoutePathNavReuseDialog : Window
         var hint = new TextBlock
         {
             Text = "Gleiche Haltestellenfolgen existieren bereits in anderen Routen (auch als Teilabschnitt). " +
-                   "Pro Abschnitt können mehrere Quellen zur Auswahl stehen – standardmäßig ist die mit den meisten " +
-                   "gesnappten Verbindungen markiert. Die Routen-Suche oben filtert diesen Dialog nicht.",
+                   "Dieselbe Strecke mit denselben Navidaten steht nur einmal. Weicht der Fahrweg ab, bleiben die " +
+                   "Quellen zur Auswahl – standardmäßig ist die mit den meisten gesnappten Verbindungen markiert. " +
+                   "Die Routen-Suche oben filtert diesen Dialog nicht.",
             Foreground = new SolidColorBrush(Color.FromRgb(0xB0, 0xBE, 0xC5)),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 10)

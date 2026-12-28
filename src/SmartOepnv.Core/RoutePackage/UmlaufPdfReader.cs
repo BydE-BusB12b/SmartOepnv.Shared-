@@ -663,7 +663,7 @@ public static class UmlaufPdfReader
         // Mix-Karten: „Linie 692“ / „Linie 696“ / „Linie 698“ – Abschnitte getrennt, Kurs vom Kopf.
         // Steht vor dem Spalten-Sonderplan: Seite 3 der 696 hat rechts zusätzlich die 693
         // mit eigenen Haltestellennamen. Das sind keine nebeneinanderstehenden 682-Spalten.
-        var mixSections = FindMixLineSections(words);
+        var mixSections = FindMixLineSections(words, defaultLineCourse);
         if (mixSections.Count >= 2)
         {
             var courseSuffix = ExtractCourseSuffix(defaultLineCourse);
@@ -673,6 +673,10 @@ public static class UmlaufPdfReader
                 var sectionLine = BuildLineCourseWithSuffix(section.LineNumber, courseSuffix);
                 var sectionWords = words
                     .Where(w => w.Y <= section.TopY + 1.0 && w.Y > section.BottomY)
+                    // Freitext „7:14 Uhr ab Brockenberg“ unter der Tabelle ist keine Haltezeit.
+                    .Where(w => !IsTimeToken(w.Text) || !words.Any(u =>
+                        u.Text.Equals("Uhr", StringComparison.OrdinalIgnoreCase) &&
+                        Math.Abs(u.Y - w.Y) < 3 && u.MidX > w.MidX && u.MidX - w.MidX < 26))
                     .Where(w => !TimeBelongsToBandAbove(words, w, section.TopY))
                     .ToList();
                 // Graf-Wilhelm der 693 steht auf der Zeile „Linie 696“ und bleibt beim oberen Band.
@@ -780,7 +784,7 @@ public static class UmlaufPdfReader
     /// <summary>
     /// Abschnitte einer Mix-Umlaufkarte anhand „Linie 691“ / „Line 682“ (Y von Marker bis nächster Marker).
     /// </summary>
-    private static List<MixLineSection> FindMixLineSections(IReadOnlyList<PdfWord> words)
+    private static List<MixLineSection> FindMixLineSections(IReadOnlyList<PdfWord> words, string? defaultLineCourse)
     {
         if (words.Count == 0)
         {
@@ -799,7 +803,9 @@ public static class UmlaufPdfReader
             var label = row.FirstOrDefault(w =>
                 w.Text.Equals("Linie", StringComparison.OrdinalIgnoreCase) ||
                 w.Text.Equals("Line", StringComparison.OrdinalIgnoreCase));
-            if (label is null)
+            // „6:09 Bitte Linie 691 ... beachten“ ist ein Anschlusshinweis.
+            if (label is null || row.Any(w => w.MidX < label.MidX &&
+                    w.Text.Equals("Bitte", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
@@ -823,6 +829,20 @@ public static class UmlaufPdfReader
             }
 
             markers.Add((num.Text, label.Y));
+        }
+
+        // SWS: Die erste Tabelle hat oft nur die Linienangabe im Umlaufkopf.
+        // Mehrere Zeiten in derselben Spalte unterscheiden sie von den Hofzeiten.
+        var headerLine = ExtractLinePrefix(defaultLineCourse);
+        if (markers.Count > 0 && !string.IsNullOrEmpty(headerLine) && headerLine.All(char.IsDigit)
+            && headerLine != markers[0].Line)
+        {
+            var upperTimes = words.Where(w => w.Y > markers[0].Y + 4 &&
+                IsTimeToken(w.Text) && !IsDepotHeaderClock(words, w)).ToList();
+            if (upperTimes.Any(t => upperTimes.Count(u => Math.Abs(u.MidX - t.MidX) < 5) >= 3))
+            {
+                markers.Insert(0, (headerLine, words.Max(w => w.Y) + 1));
+            }
         }
 
         if (markers.Count < 2)
@@ -2378,6 +2398,12 @@ public static class UmlaufPdfReader
         var direction = preferUpperNumbers
             ? UmlaufImportPlanner.Direction.Hin
             : UmlaufImportPlanner.Direction.Rueck;
+
+        // Auf der 699 liegen Hin- und Rückfahrt nebeneinander, ohne Hbf-Split.
+        if (ExtractLinePrefix(lineCourseHint) == "699" && IsGrafWilhelmLabel(endStopHint))
+        {
+            direction = UmlaufImportPlanner.Direction.Rueck;
+        }
 
         var timingPoints = ExtractTimingPoints(
             halfTimes, endTime, endStopHint, colTripNumbers, preferUpperNumbers);
@@ -5027,7 +5053,7 @@ public static class UmlaufPdfReader
         return m < 12 * 60 ? m + 24 * 60 : m;
     }
 
-    private static int ParseMinutes(string time)
+    private static int ParseMinutes(string? time)
     {
         if (!RouteScheduleTimeCalculator.TryParseTime(time, out var t))
         {

@@ -93,6 +93,9 @@ public sealed class OsrmSnapService
             return null;
         }
 
+        // Der Zielpunkt ist das Ende. Eine Sackgasse hinter dem Punkt wird abgeschnitten.
+        snap = EndRouteAtDestination(snap, waypoints[^1]);
+
         if (RoutePathGeo.MaxDistanceWaypointsToRoute(waypoints, snap.Points) > maxWaypointDistMeters)
         {
             return null;
@@ -189,8 +192,16 @@ public sealed class OsrmSnapService
         var parts = new string[waypoints.Count];
         for (var i = 0; i < waypoints.Count; i++)
         {
-            var origin = i < waypoints.Count - 1 ? waypoints[i] : waypoints[i - 1];
-            var target = i < waypoints.Count - 1 ? waypoints[i + 1] : waypoints[i];
+            // Am Ziel keine Ankunftsrichtung: sonst fährt OSRM am Punkt vorbei
+            // in die Sackgasse, wendet am Ende und kommt zurück.
+            if (i == waypoints.Count - 1)
+            {
+                parts[i] = string.Empty;
+                continue;
+            }
+
+            var origin = waypoints[i];
+            var target = waypoints[i + 1];
             if (RoutePathGeo.HaversineMeters(origin, target) < 8)
             {
                 parts[i] = string.Empty;
@@ -272,6 +283,81 @@ public sealed class OsrmSnapService
         }
 
         return point;
+    }
+
+    /// <summary>
+    /// Schneidet die Linie am Ziel ab, wenn sie danach noch in eine Sackgasse läuft.
+    /// </summary>
+    private static OsrmSnapResult EndRouteAtDestination(OsrmSnapResult snap, RoutePathLatLng destination)
+    {
+        var route = snap.Points;
+        if (route.Count < 3)
+        {
+            return snap;
+        }
+
+        const double arriveMeters = 40;
+        const double pastMeters = 18;
+        var dists = new double[route.Count];
+        for (var i = 0; i < route.Count; i++)
+        {
+            dists[i] = RoutePathGeo.HaversineMeters(route[i], destination);
+        }
+
+        var approach = -1;
+        for (var i = 0; i < route.Count; i++)
+        {
+            if (dists[i] <= arriveMeters)
+            {
+                approach = i;
+                break;
+            }
+        }
+
+        if (approach < 0)
+        {
+            return snap;
+        }
+
+        var cut = approach;
+        var best = dists[cut];
+        for (var i = cut + 1; i < route.Count; i++)
+        {
+            if (dists[i] + 0.5 < best)
+            {
+                best = dists[i];
+                cut = i;
+                continue;
+            }
+
+            if (dists[i] <= best + pastMeters)
+            {
+                continue;
+            }
+
+            var tail = 0.0;
+            for (var j = cut; j < route.Count - 1; j++)
+            {
+                tail += RoutePathGeo.HaversineMeters(route[j], route[j + 1]);
+            }
+
+            if (tail < 25)
+            {
+                return snap;
+            }
+
+            var trimmed = new List<RoutePathLatLng>(cut + 1);
+            for (var j = 0; j <= cut; j++)
+            {
+                trimmed.Add(route[j]);
+            }
+
+            var keepMeters = RoutePathGeo.PathLengthMeters(trimmed) + 5;
+            var maneuvers = snap.Maneuvers.Where(m => m.DistanceM <= keepMeters).ToList();
+            return snap with { Points = trimmed, Maneuvers = maneuvers };
+        }
+
+        return snap;
     }
 
     private static string FormatCoord(RoutePathLatLng p) =>

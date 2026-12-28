@@ -8,6 +8,7 @@ using Microsoft.Win32;
 using SmartOepnv.AppShared.Dienstvorlagen;
 using SmartOepnv.AppShared.Views;
 using SmartOepnv.Core;
+using SmartOepnv.AppShared.Services;
 using SmartOepnv.Core.Dienstvorlagen;
 using SmartOepnv.Core.RoutePackage;
 
@@ -1207,12 +1208,12 @@ public partial class DienstvorlagenViewModel : EditorStatusViewModelBase
     }
 
     [RelayCommand]
-    private void ImportFahrplan()
+    private async Task ImportFahrplan()
     {
         var dialog = new OpenFileDialog
         {
-            Filter = "Fahrplan (*.pdf;*.xlsx;*.xlsm;*.csv;*.txt;*.tsv)|*.pdf;*.xlsx;*.xlsm;*.csv;*.txt;*.tsv|Excel Ersatzfahrplan (*.xlsx;*.xlsm)|*.xlsx;*.xlsm|PDF Ersatzfahrplan (*.pdf)|*.pdf|CSV/TXT (*.csv;*.txt;*.tsv)|*.csv;*.txt;*.tsv|Alle Dateien (*.*)|*.*",
-            Title = "Fahrplan importieren (Excel, PDF, CSV oder TXT)"
+            Filter = "Fahrplan (*.pdf;*.xlsx;*.xlsm;*.csv;*.txt;*.tsv;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.pdf;*.xlsx;*.xlsm;*.csv;*.txt;*.tsv;*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|Excel Ersatzfahrplan (*.xlsx;*.xlsm)|*.xlsx;*.xlsm|PDF Ersatzfahrplan (*.pdf)|*.pdf|CSV/TXT (*.csv;*.txt;*.tsv)|*.csv;*.txt;*.tsv|Bild (*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff|Alle Dateien (*.*)|*.*",
+            Title = "Fahrplan importieren (Excel, PDF, Bild oder Text)"
         };
 
         if (dialog.ShowDialog() != true)
@@ -1224,7 +1225,15 @@ public partial class DienstvorlagenViewModel : EditorStatusViewModelBase
 
         try
         {
-            var import = DutyTemplateFahrplanParser.ParseFileWithHints(dialog.FileName);
+            var path = dialog.FileName;
+            StatusMessage = "Fahrplan wird gelesen …";
+            var import = ErsatzfahrplanOcr.IsImage(path)
+                ? await ErsatzfahrplanOcr.ReadAsync(path)
+                : await Task.Run(() => DutyTemplateFahrplanParser.ParseFileWithHints(path));
+            if (import.Rows.Count == 0 && Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                import = await ErsatzfahrplanOcr.ReadAsync(path);
+            }
             var parsed = import.Rows;
             ImportRows.Clear();
             foreach (var row in parsed)
@@ -1766,6 +1775,14 @@ public partial class DienstvorlagenViewModel : EditorStatusViewModelBase
         if (!string.IsNullOrWhiteSpace(hints.VehicleNumber))
         {
             VehicleNumber = hints.VehicleNumber.Trim();
+        }
+
+        if (DateOnly.TryParseExact(hints.Validity, ["d.M.yyyy", "dd.MM.yyyy"],
+                System.Globalization.CultureInfo.GetCultureInfo("de-DE"),
+                System.Globalization.DateTimeStyles.None, out var day))
+        {
+            var date = day.ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            LoadValidDateRangeFromStrings(date, date);
         }
 
         ImportedLine = hints.Line.Trim();
