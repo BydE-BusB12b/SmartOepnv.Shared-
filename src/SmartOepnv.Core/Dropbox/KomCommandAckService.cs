@@ -23,7 +23,7 @@ public static class KomCommandAckService
 
     /** Intro + Pause + bis zu 3 Min. Aufnahme – länger als Standard-Polling. */
     private static readonly int[] DurchsagePollDelaysMs =
-        [0, 1_000, 2_000, 5_000, 8_000, 15_000, 25_000, 40_000, 60_000, 90_000];
+        [0, 500, 700, 900, 1000, 1200, 1500, 2000, 3000, 4000, 5000, 5000, 8000, 10000, 15000, 20000, 30000, 60000];
 
     private static readonly int[] DurchsageFollowUpPollDelaysMs =
         Enumerable.Repeat(3_000, 80).ToArray();
@@ -99,6 +99,7 @@ public static class KomCommandAckService
         }
 
         var delays = ResolvePollDelays(commandType);
+        var route = commandType == KomRemoteRouteService.CommandType;
 
         var sawProgress = false;
         foreach (var delayMs in delays)
@@ -109,7 +110,7 @@ public static class KomCommandAckService
                 await Task.Delay(delayMs, ct).ConfigureAwait(false);
             }
 
-            var ack = await TryPollAckAsync(dropbox, phoneRaw, commandId, ct).ConfigureAwait(false);
+            var ack = await TryPollAckAsync(dropbox, phoneRaw, commandId, ct, route).ConfigureAwait(false);
             if (ack is null)
             {
                 continue;
@@ -132,7 +133,9 @@ public static class KomCommandAckService
                 ct.ThrowIfCancellationRequested();
                 await Task.Delay(delayMs, ct).ConfigureAwait(false);
 
-                var ack = await TryPollAckAsync(dropbox, phoneRaw, commandId, ct).ConfigureAwait(false);
+                var ack = await TryPollAckAsync(dropbox, phoneRaw, commandId, ct, route).ConfigureAwait(false);
+                if (ack?.IsProgress == true && commandType == KomLeitstelleDurchsageService.CommandType)
+                    onProgress?.Invoke(ack);
                 if (ack is null || ack.IsProgress)
                 {
                     continue;
@@ -147,6 +150,9 @@ public static class KomCommandAckService
 
     private static int[] ResolvePollDelays(string? commandType)
     {
+        if (commandType == KomRemoteRouteService.CommandType)
+            return [0, 350, 650, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 15000];
+
         if (string.Equals(commandType, RemoteManualUpdateService.CommandType, StringComparison.Ordinal))
         {
             return ManualUpdatePollDelaysMs;
@@ -184,7 +190,8 @@ public static class KomCommandAckService
         DropboxApiClient dropbox,
         string phoneRaw,
         long commandId,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool route = false)
     {
         var phone = KomPhone.Normalize(phoneRaw);
         if (commandId <= 0 || string.IsNullOrEmpty(phone))
@@ -197,13 +204,28 @@ public static class KomCommandAckService
             return null;
         }
 
-        var fileName = BuildAckFileName(phone);
+        if (route)
+        {
+            var reply = await ReadAckAsync(dropbox, $"kom_route_ack_{phone}.json", phone, commandId, true, ct)
+                .ConfigureAwait(false);
+            if (reply != null) return reply;
+        }
+        return await ReadAckAsync(dropbox, BuildAckFileName(phone), phone, commandId, route, ct)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<AckResult?> ReadAckAsync(DropboxApiClient dropbox, string fileName,
+        string phone, long commandId, bool route, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         string content;
         try
         {
             content = await dropbox.DownloadNamedFileAsync(fileName, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (IsMissingFileError(ex))
+        catch (Exception ex) when (!ct.IsCancellationRequested && (IsMissingFileError(ex) ||
+            (route && (ex is System.Net.Http.HttpRequestException or System.IO.IOException or TaskCanceledException ||
+                       ex.Message.Contains("404", StringComparison.Ordinal)))))
         {
             return null;
         }
@@ -228,6 +250,7 @@ public static class KomCommandAckService
             var originalType = root.TryGetProperty("originalType", out var typeProp)
                 ? typeProp.GetString() ?? string.Empty
                 : string.Empty;
+            if (route && originalType != KomRemoteRouteService.CommandType) return null;
             var status = root.TryGetProperty("status", out var statusProp)
                 ? statusProp.GetString() ?? StatusSuccess
                 : StatusSuccess;

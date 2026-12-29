@@ -33,7 +33,7 @@
                    TextWrapping="Wrap"
                    Foreground="{DynamicResource SmartForegroundBrush}"
                    Opacity="0.88"
-                   Text="Soll der Arbeitsstand vor dem Schließen nach Dropbox gespeichert werden?&#x0a;&#x0a;Zum Testen können Sie auch ohne Speichern schließen – lokale Änderungen bleiben dann nur auf diesem PC." />
+                   Text="{DynamicResource Sync.Close}" />
 
         <StackPanel Grid.Row="2">
             <Button Content="Speichern &amp; schließen"

@@ -110,7 +110,7 @@ public partial class MessageSendViewModel : ObservableObject
         var fail = 0;
         try
         {
-            StatusMessage = $"Sende an {targets.Count} Fahrzeug(e)…";
+            StatusMessage = $"○ Nachricht wird an {targets.Count} Fahrzeug(e) gesendet …";
             var errorDetails = new List<string>();
             foreach (var target in targets)
             {
@@ -132,7 +132,7 @@ public partial class MessageSendViewModel : ObservableObject
 
             StatusMessage = fail switch
             {
-                0 => $"Nachricht an {ok} Fahrzeug(en) gesendet (zbl_message via Dropbox).",
+                0 => AppServices.Dropbox.Settings.UseServer ? $"● Vom Server angenommen für {ok} Fahrzeug(e). Details unter Zustellstatus." : $"Nachricht an {ok} Fahrzeug(en) gesendet (zbl_message via Dropbox).",
                 _ when ok == 0 && errorDetails.Count == 1 => ZblTruncateStatus($"Senden fehlgeschlagen: {errorDetails[0]}"),
                 _ => ZblTruncateStatus(
                     $"An {ok} Fahrzeug(en) gesendet, {fail} Fehler – " +

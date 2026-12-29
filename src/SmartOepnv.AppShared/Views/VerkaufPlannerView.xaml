@@ -26,7 +26,7 @@
             <TextBlock TextWrapping="Wrap" Opacity="0.8" Margin="0,0,0,8" FontSize="12"
                        Text="Alle Mitarbeiter aus dem Register. Eine Datei verkauf_&lt;Personalnummer&gt;.json pro Fahrer (wird überschrieben); ohne Datei steht 0/5. 5 Betriebstage zu je 24 Stunden ab der Minute des ersten Verkaufs (Verkauf 21:20 → nächster Tag ab 21:21). Abrechnung ist jederzeit möglich. Storno innerhalb 3 Min zählt als Verkaufstag." />
             <StackPanel Orientation="Horizontal">
-                <Button Content="Aus Dropbox laden" Command="{Binding LoadFromDropboxCommand}"
+                <Button Content="{DynamicResource Sync.Read}" Command="{Binding LoadFromDropboxCommand}"
                         Style="{StaticResource MaterialDesignRaisedButton}" Margin="0,0,8,0" Padding="14,4" />
                 <Button Content="Aus Ordner laden" Command="{Binding LoadFromLocalFolderCommand}"
                         Style="{StaticResource MaterialDesignOutlinedButton}" Margin="0,0,8,0" Padding="14,4" />

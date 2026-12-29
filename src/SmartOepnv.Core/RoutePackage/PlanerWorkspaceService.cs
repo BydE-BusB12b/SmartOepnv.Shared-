@@ -144,8 +144,9 @@ public sealed class PlanerWorkspaceService
         return AppServices.PlannerVersions.MergeFromWorkspace(incoming);
     }
 
-    public void Apply(PlanerWorkspaceDocument document, bool authoritative = true)
+    public void Apply(PlanerWorkspaceDocument document, bool authoritative = true, Action<string, int>? phase = null)
     {
+        phase?.Invoke("Disposition und Entwürfe werden übernommen…", 25);
         if (authoritative)
         {
             ApplyPlannerOverlayReplace(document.PlannerOverlay);
@@ -165,6 +166,7 @@ public sealed class PlanerWorkspaceService
             _dutyTemplateStore.MergeIncoming(document.DutyTemplates ?? []);
         }
 
+        phase?.Invoke("Versionen und Ansagen werden übernommen…", 40);
         MergePackageVersionSnapshots(document.PackageVersionSnapshots);
 
         if (AppServices.IsInitialized)
@@ -175,6 +177,7 @@ public sealed class PlanerWorkspaceService
                 replaceExtraneous: authoritative);
         }
 
+        phase?.Invoke("Routen und Haltestellen werden eingelesen…", 55);
         if (!string.IsNullOrWhiteSpace(document.RoutesPackageJson))
         {
             AppServices.Routes.LoadFromJson(
@@ -191,8 +194,9 @@ public sealed class PlanerWorkspaceService
     }
 
     /// <summary>Lädt den lokalen planer_workspace.json vollständig (alle Bereiche).</summary>
-    public bool TryApplyLocalDocument()
+    public bool TryApplyLocalDocument(Action<string, int>? phase = null)
     {
+        phase?.Invoke("Lokaler Arbeitsstand wird gelesen…", 10);
         if (File.Exists(_localPath) && new FileInfo(_localPath).Length > 32 * 1024 * 1024)
         {
             return TryMigrateBloatedLocalWorkspace();
@@ -204,7 +208,8 @@ public sealed class PlanerWorkspaceService
             return false;
         }
 
-        Apply(document, authoritative: true);
+        Apply(document, authoritative: true, phase: phase);
+        phase?.Invoke("Lokaler Arbeitsstand geladen…", 85);
         return true;
     }
 

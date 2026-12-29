@@ -55,19 +55,22 @@ public static class KomCommandSendFlow
             return KomCommandSendOutcome.UploadFailed;
         }
 
+        ct.ThrowIfCancellationRequested();
         if (commandId <= 0)
         {
             SetStatus(statusLine, "Senden fehlgeschlagen.");
             return KomCommandSendOutcome.UploadFailed;
         }
 
+        var pa = commandType == KomLeitstelleDurchsageService.CommandType;
         SetStatus(statusLine, "Senden erfolgreich.");
-        KomCommandAckFeedback.ShowSent(
+        if (!pa) KomCommandAckFeedback.ShowSent(
             owner,
             vehicleDisplayName,
             KomCommandAckService.SentHintFor(commandType, vehicleDisplayName));
 
-        SetStatus(statusLine, "Senden erfolgreich. Warte auf Fahrzeug …");
+        SetStatus(statusLine, pa ? "🔵 Durchsage übertragen. Warte auf Fahrzeug …" : "Senden erfolgreich. Warte auf Fahrzeug …");
+        ct.ThrowIfCancellationRequested();
         var progressShown = false;
         var ack = await KomCommandAckService.WaitForAckAsync(
             AppServices.Dropbox,
@@ -78,6 +81,8 @@ public static class KomCommandSendFlow
             {
                 owner.Dispatcher.Invoke(() =>
                 {
+                    if (ct.IsCancellationRequested) return;
+                    if (pa) { progressShown=true; SetStatus(statusLine,progress.Message); return; }
                     if (progressShown)
                     {
                         return;
@@ -96,6 +101,7 @@ public static class KomCommandSendFlow
             },
             commandType: commandType).ConfigureAwait(true);
 
+        ct.ThrowIfCancellationRequested();
         if (ack is not null)
         {
             KomCommandAckFeedback.ShowAckResult(
@@ -199,7 +205,9 @@ public static class KomCommandSendFlow
         KomCommandAckFeedback.ShowSent(
             feedbackOwner,
             vehicleDisplayName,
-            KomCommandAckService.SentHintFor(commandType, vehicleDisplayName));
+            commandType==ZblMessageService.CommandType && AppServices.Dropbox.Settings.UseServer
+                ? "Vom Server angenommen. Empfang und Fahrerbestätigung unter Zustellstatus."
+                : KomCommandAckService.SentHintFor(commandType, vehicleDisplayName));
 
         // Guard zuerst freigeben – sonst verhindert Closing-Cancel das Schließen
         // und die Statuszeile bleibt dauerhaft auf „Wird gesendet.“ stehen.
@@ -307,7 +315,9 @@ public static class KomCommandSendFlow
         KomCommandAckFeedback.ShowAckResult(
             feedbackOwner,
             vehicleDisplayName,
-            "Keine Rückmeldung vom Fahrzeug (Zeitüberschreitung).",
+            commandType==ZblMessageService.CommandType && AppServices.Dropbox.Settings.UseServer
+                ? "Noch keine direkte Fahrzeugrückmeldung. Bitte den Zustellstatus prüfen."
+                : "Keine Rückmeldung vom Fahrzeug (Zeitüberschreitung).",
             success: false,
             commandType);
     }

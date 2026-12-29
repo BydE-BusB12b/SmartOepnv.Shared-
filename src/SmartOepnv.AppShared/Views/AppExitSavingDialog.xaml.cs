@@ -16,7 +16,7 @@ public partial class AppExitSavingDialog : Window
         WindowTitleBarHelper.ApplySmartOepnvTitleBar(this);
         if (!string.IsNullOrWhiteSpace(message))
         {
-            MessageText.Text = message;
+            MessageText.Text = ProviderLabels.Display(message);
         }
 
         ContentRendered += (_, _) =>
@@ -37,7 +37,7 @@ public partial class AppExitSavingDialog : Window
             return;
         }
 
-        MessageText.Text = message;
+        MessageText.Text = ProviderLabels.Display(message);
     }
 
     public void UpdateTransferProgress(DropboxTransferProgress progress)

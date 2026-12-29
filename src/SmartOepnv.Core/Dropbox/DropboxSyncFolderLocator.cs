@@ -8,6 +8,8 @@ public static class DropboxSyncFolderLocator
 {
     public static string? TryResolveSmartOepnvFolder(string? configuredApiFolderPath = null)
     {
+        // A server profile must never fall back to a previously synchronized depot.
+        if (AppServices.IsInitialized && AppServices.Dropbox.Settings.UseServer) return null;
         var relative = NormalizeRelativeFolder(configuredApiFolderPath);
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var candidates = new List<string>();

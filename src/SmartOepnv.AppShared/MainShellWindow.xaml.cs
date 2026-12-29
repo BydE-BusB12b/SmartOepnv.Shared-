@@ -541,7 +541,7 @@ public partial class MainShellWindow : Window
             if (!SmartConfirmDialog.ShowConfirm(
                     this,
                     "Abmelden",
-                    "Planer wirklich abmelden?\n\nDer Arbeitsstand wird gespeichert und die Dropbox-Sperre freigegeben."))
+                    ProviderLabels.Display("Planer wirklich abmelden?\n\nDer Arbeitsstand wird gespeichert und die Dropbox-Sperre freigegeben.")))
             {
                 return;
             }
@@ -586,7 +586,7 @@ public partial class MainShellWindow : Window
             SmartConfirmDialog.ShowInfo(
                 this,
                 "Speichern fehlgeschlagen",
-                $"Der Arbeitsstand konnte nicht vollständig nach Dropbox gespeichert werden.\n\n{ex.Message}\n\n" +
+                ProviderLabels.Display($"Der Arbeitsstand konnte nicht vollständig nach Dropbox gespeichert werden.\n\n{ex.Message}\n\n") +
                 "Sie bleiben angemeldet. Bitte Internetverbindung prüfen und erneut „Abmelden“ wählen.");
             return;
         }
@@ -923,7 +923,7 @@ public partial class MainShellWindow : Window
                 SmartConfirmDialog.ShowInfo(
                     this,
                     "Speichern fehlgeschlagen",
-                    $"Der Arbeitsstand konnte nicht nach Dropbox gespeichert werden.\n\n{ex.Message}\n\n" +
+                    ProviderLabels.Display($"Der Arbeitsstand konnte nicht nach Dropbox gespeichert werden.\n\n{ex.Message}\n\n") +
                     "Das Programm bleibt geöffnet und benutzbar. Bitte erneut schließen, sobald eine Verbindung da ist.");
             }
             finally

@@ -8,7 +8,7 @@ using SmartOepnv.Core.Dropbox;
 
 namespace SmartOepnv.AppShared.Views;
 
-/// <summary>Betrieb auswählen oder neuen leeren Betrieb mit eigenem Dropbox-Ordner anlegen.</summary>
+/// <summary>Betrieb auswählen oder neuen leeren Betrieb mit eigenem Betriebsordner anlegen.</summary>
 public sealed class BetriebSelectDialog : Window
 {
     private readonly ListBox _list;
@@ -46,7 +46,7 @@ public sealed class BetriebSelectDialog : Window
         root.Children.Add(new TextBlock
         {
             Text =
-                "Jeder Betrieb hat einen eigenen Dropbox-Ordner und einen eigenen lokalen Arbeitsstand. " +
+                "Jeder Betrieb hat einen eigenen Betriebsordner und einen eigenen lokalen Arbeitsstand. " +
                 "Der aktuelle Betrieb bleibt vollständig gespeichert.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.8,
@@ -96,7 +96,7 @@ public sealed class BetriebSelectDialog : Window
         root.Children.Add(new TextBlock
         {
             Text =
-                "Leert den Planer (Anzeigen, Fahrer, Routen …) und speichert neue Daten im neuen Dropbox-Ordner.",
+                "Neues, leeres Profil anlegen. Danach Dropbox oder eigenen Server einrichten. Andere Betriebe bleiben erhalten.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.75,
             Margin = new Thickness(0, 0, 0, 8)
@@ -107,7 +107,7 @@ public sealed class BetriebSelectDialog : Window
         root.Children.Add(_newName);
 
         _newFolder = new TextBox { Margin = new Thickness(0, 0, 0, 8), Tag = true };
-        MaterialDesignThemes.Wpf.HintAssist.SetHint(_newFolder, "Dropbox-Ordnerpfad (z. B. /stadtwerke-musterstadt)");
+        MaterialDesignThemes.Wpf.HintAssist.SetHint(_newFolder, "Betriebsordnerpfad (z. B. /stadtwerke-musterstadt)");
         _newName.TextChanged += (_, _) =>
         {
             if (_newFolder.Tag as bool? == true)
@@ -213,7 +213,7 @@ public sealed class BetriebSelectDialog : Window
 
         if (string.IsNullOrWhiteSpace(folder) || folder == "/")
         {
-            _status.Text = "Bitte einen Dropbox-Ordnerpfad angeben (z. B. /mein-betrieb).";
+            _status.Text = "Bitte einen Betriebsordnerpfad angeben (z. B. /mein-betrieb).";
             return;
         }
 
@@ -224,7 +224,7 @@ public sealed class BetriebSelectDialog : Window
                     folder,
                     StringComparison.OrdinalIgnoreCase)))
         {
-            _status.Text = "Dieser Dropbox-Ordner ist bereits einem Betrieb zugeordnet.";
+            _status.Text = "Dieser Betriebsordner ist bereits einem Betrieb zugeordnet.";
             return;
         }
 
@@ -232,7 +232,7 @@ public sealed class BetriebSelectDialog : Window
                 this,
                 Title,
                 $"Neuen Betrieb „{name}“ anlegen?\n\n" +
-                $"Dropbox: {folder}\n\n" +
+                $"Betriebsordner: {folder}\n\n" +
                 "Der Planer wird geleert (neuer leerer Arbeitsstand) und startet neu. " +
                 "Der bisherige Betrieb bleibt gespeichert."))
         {

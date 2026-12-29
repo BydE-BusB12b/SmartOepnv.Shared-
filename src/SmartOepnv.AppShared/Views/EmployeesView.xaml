@@ -301,7 +301,7 @@
                             </StackPanel>
 
                             <TextBlock Grid.Row="17" Grid.ColumnSpan="2"
-                                       Text="Speichern überträgt die Daten in den Planer-Workspace (Dropbox-Sync). Planer-Zugang und -Passwort werden nur im Planer gespeichert, nicht in routes_export.json für Apps."
+                                       Text="Speichern überträgt die Daten in den Planer-Arbeitsstand. Planer-Zugang und -Passwort werden nur im Planer gespeichert, nicht in routes_export.json für Apps."
                                        Opacity="0.7" FontSize="11" TextWrapping="Wrap" />
                         </Grid>
                     </StackPanel>

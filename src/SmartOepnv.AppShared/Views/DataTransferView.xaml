@@ -2,12 +2,14 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+             xmlns:app="clr-namespace:SmartOepnv.AppShared"
              xmlns:vm="clr-namespace:SmartOepnv.AppShared.ViewModels">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="TransferButtonStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <app:ProviderLabels x:Key="ProviderDisplay"/>
         </ResourceDictionary>
     </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto"
@@ -85,7 +87,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <TextBlock Grid.Row="0"
-                               Text="Dropbox"
+                               Text="{DynamicResource Sync.Title}"
                                FontWeight="SemiBold"
                                FontSize="15"
                                Foreground="{DynamicResource SmartForegroundBrush}"
@@ -93,12 +95,12 @@
                                Margin="0,0,0,6" />
                     <StackPanel Grid.Row="1">
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                            <Button Content="Von Dropbox laden"
+                            <Button Content="{DynamicResource Sync.Load}"
                                     Command="{Binding ImportFromDropboxCommand}"
                                     Style="{StaticResource DropboxImportTransferButtonStyle}"
                                     Margin="0,0,6,0"
                                     Padding="12,4" />
-                            <Button Content="Nach Dropbox senden"
+                            <Button Content="{DynamicResource Sync.Send}"
                                     Command="{Binding ExportToDropboxCommand}"
                                     Style="{StaticResource DropboxExportTransferButtonStyle}"
                                     Margin="0,0,6,0"
@@ -146,7 +148,7 @@
                            FontSize="11"
                            LineHeight="15"
                            TextWrapping="Wrap"
-                           Text="Von Dropbox laden übernimmt den aktuellen Stand. Senden + Fernupdate löst das Update auf dem gewählten Fahrzeug aus. Vollständiger Routen-Versand (Export, kleines Update, Testupload, Routenauswahl) erfolgt im Planer.">
+                           Text="Laden übernimmt den aktuellen Stand. Senden + Fernupdate löst das Update auf dem gewählten Fahrzeug aus. Vollständiger Routen-Versand (Export, kleines Update, Testupload, Routenauswahl) erfolgt im Planer.">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -179,14 +181,14 @@
                 </TextBlock>
 
                 <TextBlock Grid.Row="3"
-                           Text="{Binding LastActionMessage}"
+                           Text="{Binding LastActionMessage, Converter={StaticResource ProviderDisplay}}"
                            Foreground="{DynamicResource SmartForegroundBrush}"
                            Opacity="0.88"
                            FontSize="10"
                            TextTrimming="CharacterEllipsis"
                            TextWrapping="Wrap"
                            MaxHeight="32"
-                           ToolTip="{Binding LastActionMessage}" />
+                           ToolTip="{Binding LastActionMessage, Converter={StaticResource ProviderDisplay}}" />
             </Grid>
         </materialDesign:Card>
 
@@ -221,17 +223,17 @@
                                Foreground="White"
                                VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button Content="Von Dropbox laden"
+                        <Button Content="{DynamicResource Sync.Load}"
                                 Command="{Binding ImportPlanerWorkspaceFromDropboxCommand}"
                                 Style="{StaticResource PlanerWorkspaceImportTransferButtonStyle}"
                                 Margin="0,0,6,0"
                                 Padding="12,4"
-                                ToolTip="Lädt planer_workspace.json (Ansagen, Fahrer, Fahrzeuge, Dienstvorlagen, …) von Dropbox" />
-                        <Button Content="Nach Dropbox speichern"
+                                ToolTip="{DynamicResource Sync.LoadTip}" />
+                        <Button Content="{DynamicResource Sync.Save}"
                                 Command="{Binding ExportPlanerWorkspaceToDropboxCommand}"
                                 Style="{StaticResource PlanerWorkspaceExportTransferButtonStyle}"
                                 Padding="12,4"
-                                ToolTip="Speichert den vollständigen Planer-Arbeitsstand nach Dropbox (wie beim Abmelden)" />
+                                ToolTip="{DynamicResource Sync.SaveTip}" />
                     </StackPanel>
                 </Grid>
                 <TextBlock Grid.Row="1"
@@ -341,7 +343,7 @@
                            FontWeight="SemiBold"
                            FontSize="15"
                            Margin="0,0,0,4" />
-                <TextBlock Text="Routen auswählen und per Dropbox übertragen. Update = nur ergänzen/aktualisieren (routes_update.json, ohne Audio). Senden = Abgleich mit Löschen nicht ausgewählter Routen. Kleines Fahrzeugupdate = alle Routen ohne Tondateien."
+                <TextBlock Text="Routen auswählen und über die aktive Verbindung übertragen. Update = nur ergänzen/aktualisieren (routes_update.json, ohne Audio). Senden = Abgleich mit Löschen nicht ausgewählter Routen. Kleines Fahrzeugupdate = alle Routen ohne Tondateien."
                            Opacity="0.75"
                            FontSize="11"
                            LineHeight="15"

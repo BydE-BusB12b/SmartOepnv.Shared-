@@ -138,7 +138,10 @@ public sealed class VehicleKomMessageDialog : Window
             }
         };
 
-        var buttons = VehicleKomUi.MakeButtonRow(cancel, send);
+        var delivery = VehicleKomUi.MakeButton("Zustellstatus", margin: new Thickness(0,0,8,0));
+        delivery.Click += (_,_)=> DispatchStatusWindow.Open(this);
+        var buttons = AppServices.Dropbox.Settings.UseServer
+            ? VehicleKomUi.MakeButtonRow(delivery,cancel,send) : VehicleKomUi.MakeButtonRow(cancel, send);
         Grid.SetRow(buttons, row);
         root.Children.Add(buttons);
 

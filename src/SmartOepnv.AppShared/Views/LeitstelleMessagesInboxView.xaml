@@ -12,6 +12,7 @@
                              Background="{StaticResource SmartSurfaceBrush}">
             <DockPanel LastChildFill="True">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Button x:Name="Delivery" Content="Zustellstatus" Margin="0,0,10,0" Visibility="Collapsed"/>
                     <Button Content="Jetzt aktualisieren"
                             Command="{Binding RefreshCommand}"
                             Style="{StaticResource MaterialDesignRaisedButton}"

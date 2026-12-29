@@ -14,7 +14,7 @@ public partial class DropboxTransferProgressView : UserControl
     public void Reset(string phase)
     {
         Visibility = Visibility.Visible;
-        PhaseText.Text = phase;
+        PhaseText.Text = ProviderLabels.Display(phase);
         TransferProgressBar.Value = 0;
         PercentText.Text = "0%";
         EtaText.Text = string.Empty;
@@ -34,7 +34,7 @@ public partial class DropboxTransferProgressView : UserControl
         Visibility = Visibility.Visible;
         if (!string.IsNullOrWhiteSpace(progress.Phase))
         {
-            PhaseText.Text = progress.Phase;
+            PhaseText.Text = ProviderLabels.Display(progress.Phase);
         }
 
         TransferProgressBar.Value = progress.Percent;

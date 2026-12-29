@@ -40,6 +40,10 @@ public partial class LoginWindow : Window
         _sessionLedTimer.Tick += async (_, _) => await RefreshSessionLedAsync();
         Loaded += async (_, _) =>
         {
+            var connection=AppServices.Dropbox.Settings;
+            if (AppServices.IsPlannerApp && (!connection.IsConnected ||
+                (!connection.UseServer && connection.ServerUrl.Length>0 && connection.ServerKey.Length==0)))
+                SetupDropbox_Click(this,new RoutedEventArgs());
             UsernameBox.Focus();
             await RefreshSessionLedAsync();
             _sessionLedTimer.Start();
@@ -84,7 +88,7 @@ public partial class LoginWindow : Window
         ErrorText.Text = string.Empty;
         if (!AppServices.Dropbox.Settings.IsConnected)
         {
-            ErrorText.Text = "Dropbox ist nicht verbunden.";
+            ErrorText.Text = "Keine Datenverbindung eingerichtet.";
             return;
         }
 
@@ -96,7 +100,7 @@ public partial class LoginWindow : Window
 
         var answer = MessageBox.Show(
             this,
-            "Hängende Planer-Sperre in Dropbox wirklich freigeben?\n\n" +
+            "Hängende Planer-Sperre im Betriebsordner wirklich freigeben?\n\n" +
             "Nur verwenden, wenn kein anderer Planer mehr offen ist (z. B. nach Absturz).",
             Title,
             MessageBoxButton.YesNo,
@@ -141,7 +145,7 @@ public partial class LoginWindow : Window
         {
             if (!AppServices.Dropbox.Settings.IsConnected)
             {
-                ErrorText.Text = "Dropbox ist nicht verbunden. Bitte zuerst „Dropbox einrichten…“ öffnen.";
+                ErrorText.Text = "Keine Datenverbindung eingerichtet. Bitte zuerst „Dropbox oder Server einrichten…“ öffnen.";
                 return Task.CompletedTask;
             }
 

@@ -33,7 +33,7 @@
                        FontWeight="SemiBold"
                        Foreground="{DynamicResource SmartForegroundBrush}"
                        Margin="0,0,0,6" />
-            <TextBlock Text="Hauptnutzer mit Vor- und Nachname anmelden. Beim ersten Start zuerst Dropbox einrichten."
+            <TextBlock Text="Hauptnutzer mit Vor- und Nachname anmelden. Beim ersten Start Dropbox oder Server einrichten."
                        TextWrapping="Wrap"
                        Foreground="{DynamicResource SmartForegroundBrush}"
                        Opacity="0.78"
@@ -108,7 +108,7 @@
                     Margin="0,0,0,8"
                     Visibility="Collapsed"
                     Click="ForceReleaseLock_Click" />
-            <Button Content="Dropbox einrichten…"
+            <Button Content="Dropbox oder Server einrichten…"
                     HorizontalAlignment="Left"
                     Foreground="{DynamicResource SmartForegroundBrush}"
                     Style="{StaticResource MaterialDesignOutlinedButton}"

@@ -29,7 +29,7 @@
 
         <StackPanel Grid.Row="1" Margin="0,0,0,10">
             <WrapPanel Orientation="Horizontal">
-                <Button Content="Aus Dropbox laden"
+                <Button Content="{DynamicResource Sync.Read}"
                         Command="{Binding LoadFromDropboxCommand}"
                         Style="{StaticResource MaterialDesignRaisedButton}"
                         Margin="0,0,8,6"

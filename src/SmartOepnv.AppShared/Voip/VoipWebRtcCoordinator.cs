@@ -7,7 +7,7 @@ public sealed class VoipWebRtcCoordinator : IDisposable
 {
     private const int ConnectTimeoutSeconds = 50;
     private const string ConnectTimeoutMessage =
-        "Sprechverbindung konnte nicht aufgebaut werden (TURN/ICE prüfen – VoIP-Config nach Dropbox, Tablet neu laden)";
+        "Sprechverbindung konnte nicht aufgebaut werden. Bitte Netzwerk und TURN-Verbindung prüfen.";
 
     private readonly VoipSettings _settings;
     private readonly Action<VoipSignalMessage> _sendSignal;
@@ -126,7 +126,19 @@ public sealed class VoipWebRtcCoordinator : IDisposable
             _pendingRemotePeerId = null;
         }
 
-        await call.StartAsync().ConfigureAwait(false);
+        try
+        {
+            await call.StartAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            lock (_callGate)
+            {
+                if (!ReferenceEquals(_activeCall, call)) return;
+                CancelConnectTimeout();
+                FailActiveCall($"Funkstart in der Leitstelle fehlgeschlagen: {ex.GetBaseException().Message}");
+            }
+        }
     }
 
     private void OnPeerConnectionStateChanged(RTCPeerConnectionState state)

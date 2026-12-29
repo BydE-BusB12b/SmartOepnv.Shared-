@@ -18,6 +18,7 @@ public partial class LeitstelleMessagesInboxViewModel : ObservableObject, IDispo
         new(@"^mailchat\((\d+)\)_\d+\.json$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private CancellationTokenSource? _pollCts;
+    private readonly SemaphoreSlim refreshGate = new(1,1);
     private readonly LeitstelleInboxHistoryStore _history = new();
     private readonly Dictionary<string, RegisteredVehicleInfo> _vehicleByPhone = new(StringComparer.Ordinal);
     private bool _hasInitialSync;
@@ -25,7 +26,7 @@ public partial class LeitstelleMessagesInboxViewModel : ObservableObject, IDispo
 
     public ObservableCollection<LeitstelleInboxItemViewModel> Items { get; } = [];
 
-    [ObservableProperty] private string statusMessage = "Warte auf MailChat/SOS aus Dropbox…";
+    [ObservableProperty] private string statusMessage = "Warte auf Mail, Sprechwünsche und SOS …";
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private int unreadMailCount;
 
@@ -65,13 +66,15 @@ public partial class LeitstelleMessagesInboxViewModel : ObservableObject, IDispo
         UnreadMailCount = 0;
         OnPropertyChanged(nameof(HasUnreadMail));
         UpdateHeaderAlerts();
-        StatusMessage = "Warte auf MailChat/SOS aus Dropbox…";
+        StatusMessage = "Warte auf Mail, Sprechwünsche und SOS …";
         _hasInitialSync = false;
         _seedDropboxBaselineOnNextRefresh = true;
         _ = RefreshAsync();
         StopMonitoring();
         _pollCts = new CancellationTokenSource();
         var token = _pollCts.Token;
+        _ = Task.Run(()=>SmartOepnv.Core.Dropbox.LiveDispatch.Watch(AppServices.Dropbox,
+            (files,body)=>RefreshFilesAsync(files,token,body),token),token);
         _ = Task.Run(async () =>
         {
             while (!token.IsCancellationRequested)
@@ -101,25 +104,28 @@ public partial class LeitstelleMessagesInboxViewModel : ObservableObject, IDispo
     }
 
     [RelayCommand]
-    public async Task RefreshAsync()
+    public Task RefreshAsync()=>RefreshFilesAsync(null,CancellationToken.None);
+
+    private async Task RefreshFilesAsync(string[]? changed,CancellationToken token,string? liveBody=null)
     {
-        if (IsBusy || !AppServices.Dropbox.Settings.IsConnected)
+        if (!AppServices.Dropbox.Settings.IsConnected)
         {
             return;
         }
-
+        if(changed==null && !refreshGate.Wait(0))return;
+        if(changed!=null)await refreshGate.WaitAsync(token);
         IsBusy = true;
         try
         {
             RefreshFromEditor();
-            var files = await AppServices.Dropbox.ListMailAndSosChatFilesAsync().ConfigureAwait(false);
+            var files = changed ?? await AppServices.Dropbox.ListMailAndSosChatFilesAsync(token).ConfigureAwait(false);
             var sosToRaise = new List<string>();
 
             foreach (var file in files)
             {
                 try
                 {
-                    var content = await AppServices.Dropbox.DownloadNamedFileAsync(file).ConfigureAwait(false);
+                    var content = liveBody ?? await AppServices.Dropbox.DownloadNamedFileAsync(file,token).ConfigureAwait(false);
                     var item = ParseItem(file, content);
                     if (item is null)
                     {
@@ -190,6 +196,7 @@ public partial class LeitstelleMessagesInboxViewModel : ObservableObject, IDispo
         finally
         {
             IsBusy = false;
+            refreshGate.Release();
         }
     }
 
@@ -267,8 +274,10 @@ public partial class LeitstelleMessagesInboxViewModel : ObservableObject, IDispo
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
+        var mailchatKind = ReadString(root, "mailchatKind");
         var isSos = fileName.StartsWith("soschat(", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(ReadString(root, "type"), "soschat", StringComparison.OrdinalIgnoreCase);
+                    string.Equals(ReadString(root, "type"), "soschat", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(mailchatKind, "unfallruf", StringComparison.OrdinalIgnoreCase);
         var fallbackType = isSos ? "soschat" : "mailchat";
         var phone = NormalizePhone(ReadString(root, "phoneNumber")) switch
         {
@@ -287,7 +296,6 @@ public partial class LeitstelleMessagesInboxViewModel : ObservableObject, IDispo
             return null;
         }
 
-        var mailchatKind = ReadString(root, "mailchatKind");
         var isSprechwunsch = !isSos && (
             string.Equals(mailchatKind, "sprechwunsch", StringComparison.OrdinalIgnoreCase) ||
             message.Trim().Equals("Sprechwunsch", StringComparison.OrdinalIgnoreCase));

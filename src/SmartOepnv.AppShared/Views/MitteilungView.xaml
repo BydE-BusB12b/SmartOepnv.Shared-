@@ -33,7 +33,7 @@
                     <TextBlock Text="Gespeicherte Mitteilungen"
                                FontWeight="SemiBold"
                                Margin="0,0,0,6" />
-                    <TextBlock Text="Vorlagen werden lokal gespeichert und mit dem Planer-Workspace über Dropbox mitgenommen."
+                    <TextBlock Text="Vorlagen werden lokal gespeichert und mit dem Planer-Arbeitsstand synchronisiert."
                                Opacity="0.65"
                                FontSize="11"
                                TextWrapping="Wrap"

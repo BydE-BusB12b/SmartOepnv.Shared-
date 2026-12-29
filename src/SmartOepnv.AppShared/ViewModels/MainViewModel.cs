@@ -326,7 +326,7 @@ public partial class MainViewModel : ObservableObject
                 }
             }
 
-            if (!AppServices.Routes.HasPackage && await TryLoadLocalPlanerWorkspaceAsync().ConfigureAwait(true))
+            if (!AppServices.Routes.HasPackage && await TryLoadLocalPlanerWorkspaceAsync(transferProgress).ConfigureAwait(true))
             {
                 StatusText = BuildLocalStatusText("Planer-Arbeitsstand lokal geladen");
                 return;
@@ -364,9 +364,9 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private async Task<bool> TryLoadLocalPlanerWorkspaceAsync()
+    private async Task<bool> TryLoadLocalPlanerWorkspaceAsync(IProgress<DropboxTransferProgress>? progress)
     {
-        var loaded = await Task.Run(PlanerDropboxWorkspaceSync.TryApplyLocalWorkspace).ConfigureAwait(true);
+        var loaded = await Task.Run(() => PlanerDropboxWorkspaceSync.LoadLocalWithProgress(progress)).ConfigureAwait(true);
         if (!loaded)
         {
             return false;
@@ -544,7 +544,7 @@ public partial class MainViewModel : ObservableObject
             VerkaufPlannerViewModel.RefreshFromEditor();
             VerkaufPlannerViewModel.RefreshHint();
         }
-        else if (value.Title == "SEV-Schilder")
+        else if (value.Title == "SEV")
         {
             SevSignEditorViewModel.RefreshFromEditor();
         }
@@ -1397,9 +1397,9 @@ public partial class MainViewModel : ObservableObject
             });
             AddLeaf(new NavigationItem
             {
-                Title = "SEV-Schilder",
+                Title = "SEV",
                 Icon = PackIconKind.FilePdfBox,
-                Description = "NRW-SEV-Schild A3 quer als PDF (Linie, Ziel, Haltestellen, Betreiber)",
+                Description = "SEV-Schilder erstellen und Fahrpläne für ausgewählte Wagen anpassen",
                 CreateContent = () => new SevSignEditorView { DataContext = SevSignEditorViewModel }
             });
         }

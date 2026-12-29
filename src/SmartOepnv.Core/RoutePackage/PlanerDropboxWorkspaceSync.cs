@@ -39,7 +39,7 @@ public static class PlanerDropboxWorkspaceSync
             return new ImportResult(false, 0, 0, "Dropbox nicht verbunden.");
         }
 
-        ReportOverall(progress, "Planer-Arbeitsstand wird geprüft…", 0);
+        ReportOverall(progress, "Lokaler Arbeitsstand wird geprüft…", 2);
 
         var localTimestamp = Workspace.GetLocalSavedAtUtcMs();
         var localSyncGeneration = Workspace.GetLocalSyncGeneration();
@@ -48,6 +48,7 @@ public static class PlanerDropboxWorkspaceSync
         DropboxNamedFileMetadata? remoteMeta = null;
         try
         {
+            ReportOverall(progress, "Versionsstand wird verglichen…", 5);
             remoteMeta = await AppServices.Dropbox
                 .TryGetNamedFileMetadataAsync(DropboxConstants.PlanerWorkspaceFileName, ct)
                 .ConfigureAwait(false);
@@ -70,7 +71,7 @@ public static class PlanerDropboxWorkspaceSync
         if (!forceOverwrite &&
             File.Exists(workspacePath) &&
             PlanerWorkspaceDropboxSyncStamp.MatchesRemote(stamp, remoteMeta.Value, localSyncGeneration) &&
-            Workspace.TryApplyLocalDocument())
+            Workspace.TryApplyLocalDocument((label, percent) => ReportOverall(progress, label, percent)))
         {
             IReadOnlyDictionary<string, PlanerWorkspaceBinaryPayload>? soundsManifest = null;
             if (AppServices.IsInitialized)
@@ -81,7 +82,7 @@ public static class PlanerDropboxWorkspaceSync
             var soundsProgress = ScaleProgress(
                 progress,
                 "Fehlende Ansagen-Rohdateien werden geprüft…",
-                50,
+                85,
                 100);
             var soundsResult = await PlanerAnnouncementRawSoundsDropboxSync
                 .ImportMissingFilesAsync(soundsManifest, soundsProgress, ct)
@@ -118,15 +119,15 @@ public static class PlanerDropboxWorkspaceSync
             {
                 remoteJson = mirrored;
                 readFromLocalMirror = true;
-                ReportOverall(progress, "Planer-Arbeitsstand aus dem lokalen Dropbox-Ordner…", 90);
+                ReportOverall(progress, "Planer-Arbeitsstand aus dem lokalen Dropbox-Ordner…", 30);
             }
             else
             {
                 var downloadProgress = ScaleProgress(
                     progress,
                     $"{DropboxConstants.PlanerWorkspaceFileName} wird geladen…",
-                    5,
-                    90);
+                    10,
+                    30);
                 remoteJson = await AppServices.Dropbox
                     .DownloadNamedFileAsync(DropboxConstants.PlanerWorkspaceFileName, ct, downloadProgress)
                     .ConfigureAwait(false);
@@ -146,7 +147,7 @@ public static class PlanerDropboxWorkspaceSync
             return new ImportResult(false, 0, localTimestamp, $"Dropbox-Laden fehlgeschlagen: {ex.Message}");
         }
 
-        ReportOverall(progress, "Planer-Arbeitsstand wird übernommen…", 92);
+        ReportOverall(progress, "Planer-Arbeitsstand wird übernommen…", 32);
 
         var document = PlanerWorkspaceService.Parse(remoteJson);
         if (document is null)
@@ -196,11 +197,12 @@ public static class PlanerDropboxWorkspaceSync
 
         await PlanerWorkspaceService.EnrichFromDropboxSidecarsAsync(
                 document,
-                ScaleProgress(progress, "Routen & Versionen werden geladen…", 88, 92),
+                ScaleProgress(progress, "Routen & Versionen werden geladen…", 35, 75),
                 ct)
             .ConfigureAwait(false);
 
-        Workspace.Apply(document, authoritative: true);
+        Workspace.Apply(document, authoritative: true,
+            phase: (label, percent) => ReportOverall(progress, label, 75 + percent * 0.25));
 
         var soundsProgressAfterDownload = ScaleProgress(
             progress,
@@ -413,6 +415,13 @@ public static class PlanerDropboxWorkspaceSync
     }
 
     public static bool TryApplyLocalWorkspace() => Workspace.TryApplyLocalDocument();
+
+    public static bool LoadLocalWithProgress(IProgress<DropboxTransferProgress>? progress)
+    {
+        var loaded = Workspace.TryApplyLocalDocument((label, percent) => ReportOverall(progress, label, percent));
+        if (loaded) ReportOverall(progress, "Lokaler Arbeitsstand übernommen.", 100);
+        return loaded;
+    }
 
     private static async Task RememberRemoteWorkspaceStampAsync(
         long localSavedAtUtcMs,

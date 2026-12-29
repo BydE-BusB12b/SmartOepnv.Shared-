@@ -14,7 +14,7 @@
                        Margin="8,0,8,4"
                        FontSize="13"
                        LineHeight="18"
-                       Text="Route-Paket laden, prüfen und an GPSAnsagen-Fahrzeuge über Dropbox verteilen." />
+                       Text="Route-Paket laden, prüfen und über die aktive Verbindung an GPSAnsagen-Fahrzeuge verteilen." />
 
             <TextBlock Text="HU / SP – Fristen"
                        FontWeight="SemiBold"

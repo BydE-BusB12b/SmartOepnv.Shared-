@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         xmlns:views="clr-namespace:SmartOepnv.AppShared.Views"
-        Title="Dropbox einrichten"
+        Title="Dropbox oder Server einrichten"
         Height="640" Width="760"
         MinHeight="520" MinWidth="600"
         WindowStartupLocation="CenterOwner"
@@ -18,7 +18,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <TextBlock Grid.Row="0"
-                   Text="Vor der Anmeldung Dropbox verbinden, Ordnerpfad prüfen (/smart öpnv) und ggf. „Planer-Ordner initialisieren“. Anmeldung nur mit planer_workspace.json oder planer_session.json im Ordner."
+                   Text="Dropbox verbinden oder Eigener Server w&#228;hlen. Neue Betriebe unter Datenverbindung initialisieren, bestehende Dropbox-Ordner dort vollst&#228;ndig kopieren."
                    TextWrapping="Wrap"
                    Margin="8,4,8,12"
                    Opacity="0.85"

@@ -663,13 +663,13 @@ public partial class DataTransferViewModel : ObservableObject
                     (result.LocalTimestamp > result.RemoteTimestamp || result.RemoteHasMoreContent))
                 {
                     var reason = result.RemoteHasMoreContent
-                        ? "Dropbox enthält mehr Daten als der lokale Stand (z. B. vom anderen Rechner)."
-                        : "Der lokale Planer-Arbeitsstand ist neuer als Dropbox.";
+                        ? ProviderLabels.Display("Dropbox enthält mehr Daten als der lokale Stand (z. B. vom anderen Rechner).")
+                        : ProviderLabels.Display("Der lokale Planer-Arbeitsstand ist neuer als Dropbox.");
                     var confirm = SmartConfirmDialog.ShowConfirm(
                         Application.Current?.MainWindow,
                         "Planer-Arbeitsstand laden",
                         $"{reason}\n\n" +
-                        "Trotzdem von Dropbox laden? Ungespeicherte lokale Änderungen gehen dabei verloren.",
+                        ProviderLabels.Display("Trotzdem von Dropbox laden? Ungespeicherte lokale Änderungen gehen dabei verloren."),
                         confirmButton: "Ja",
                         cancelButton: "Nein",
                         preferCancel: true);

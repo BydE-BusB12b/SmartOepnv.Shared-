@@ -11,6 +11,8 @@ public partial class LeitstelleMessagesInboxView : UserControl
     public LeitstelleMessagesInboxView()
     {
         InitializeComponent();
+        Loaded+=(_,_)=>Delivery.Visibility=SmartOepnv.Core.AppServices.Dropbox.Settings.UseServer?Visibility.Visible:Visibility.Collapsed;
+        Delivery.Click+=(_,_)=>DispatchStatusWindow.Open(this);
     }
 
     private void MessageList_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)

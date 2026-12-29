@@ -63,6 +63,8 @@ public sealed class KomLeitstelleDurchsageDialog : Window
         };
         _modeTabs.Items.Add(BuildRecordingTab());
         _modeTabs.Items.Add(BuildTtsTab());
+        if (phone is not null)
+            _modeTabs.Items.Add(new TabItem { Header="Live",Content=new LivePaPanel(this,phone) });
         root.Children.Add(_modeTabs);
 
         _sendButton = VehicleKomUi.MakeButton(
@@ -199,6 +201,10 @@ public sealed class KomLeitstelleDurchsageDialog : Window
 
     private void UpdateSendButtonState()
     {
+        if (_sendButton == null) return;
+        var live = _modeTabs.SelectedIndex == 2;
+        _sendButton.Visibility = _status.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+        if (live) { _sendButton.IsEnabled=false; return; }
         if (_modeTabs.SelectedIndex == 0)
         {
             _sendButton.IsEnabled = _hasRecording;
@@ -273,6 +279,7 @@ public sealed class KomLeitstelleDurchsageDialog : Window
         }
 
         _sendButton.IsEnabled = false;
+        _modeTabs.IsEnabled = false;
         _recordButton.IsEnabled = false;
         _previewButton.IsEnabled = false;
         try
@@ -311,10 +318,9 @@ public sealed class KomLeitstelleDurchsageDialog : Window
                 phone,
                 KomLeitstelleDurchsageService.CommandType,
                 ct => KomLeitstelleDurchsageService.UploadAsync(AppServices.Dropbox, phone, bytes, ct));
-            if (outcome is KomCommandSendOutcome.Success or KomCommandSendOutcome.Timeout)
-            {
-                DialogResult = true;
-            }
+            if (outcome == KomCommandSendOutcome.Success) _status.Text="✅ Durchsage vollständig abgespielt";
+            else if(outcome is KomCommandSendOutcome.UploadFailed or KomCommandSendOutcome.AckError)
+                _status.Text="🔴 Übertragung oder Wiedergabe fehlgeschlagen. " + _status.Text;
         }
         catch (Exception ex)
         {
@@ -322,6 +328,7 @@ public sealed class KomLeitstelleDurchsageDialog : Window
         }
         finally
         {
+            _modeTabs.IsEnabled = true;
             _recordButton.IsEnabled = true;
             _previewButton.IsEnabled = true;
             UpdateSendButtonState();

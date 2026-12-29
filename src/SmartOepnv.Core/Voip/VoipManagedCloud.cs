@@ -3,10 +3,10 @@ namespace SmartOepnv.Core.Voip;
 /// <summary>Zentraler Smart-ÖPNV-Funkdienst – ein Server für alle Leitstellen.</summary>
 public static class VoipManagedCloud
 {
-    /// <summary>Öffentliche VPS-IP (Signaling direkt Port 8787, ohne nginx).</summary>
-    public const string DefaultHost = "82.165.167.157";
+    /// <summary>Öffentlicher Funkdienst mit TLS.</summary>
+    public const string DefaultHost = "funk.smart-oepnv.de";
 
-    /// <summary>Hostname mit TLS (später, wenn nginx-WebSocket steht).</summary>
+    /// <summary>Früherer TLS-Hostname für die Migration.</summary>
     public const string TlsHost = "82-165-167-157.sslip.io";
 
     public const string TurnUsername = "smartoepnv";
@@ -20,8 +20,8 @@ public static class VoipManagedCloud
     {
         settings.ConnectivityMode = VoipConnectivityMode.ManagedCloud;
         settings.CloudSignalingHost = DefaultHost;
-        settings.CloudSignalingUseTls = false;
-        settings.CloudSignalingPort = VoipConstants.DefaultSignalingPort;
+        settings.CloudSignalingUseTls = true;
+        settings.CloudSignalingPort = 443;
         settings.PublicSignalingHost = DefaultHost;
         settings.TurnHost = DefaultHost;
         settings.TurnPort = TurnPort;

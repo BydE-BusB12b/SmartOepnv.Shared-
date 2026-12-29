@@ -7,6 +7,34 @@ namespace SmartOepnv.Core.Tests;
 public class ErsatzfahrplanImportTests
 {
     [Fact]
+    public void Vehicle_sheet_preserves_course_split_rows_and_early_first_trip()
+    {
+        var result = DutyTemplateErsatzfahrplanParser.ParseTextLines(
+            [
+                "RE 4 Gültig: 29.12.2026",
+                "Rheydt Hbf → Aachen Hbf",
+                "6152 6153",
+                "Bahnhof Ersatzhaltestelle / Halteposition Bussteig",
+                "5 5",
+                "Rheydt Hbf (H) Rheydt Hbf ab 19:15 00:15",
+                "6 Erkelenz (H) Erkelenz Bf. | ab",
+                "19:37 00:37",
+                "Aachen Hbf (H) Aachen Hbf an 21:19 02:19",
+                "Wagen 5: 004/01",
+                "Aachen Hbf → Rheydt Hbf",
+                "6151",
+                "Bahnhof Ersatzhaltestelle / Halteposition Bussteig 5",
+                "Aachen Hbf (H) Aachen Hbf ab 02:53",
+                "Rheydt Hbf (H) Rheydt Hbf an 04:57",
+                "Wagen 5: 004/01"
+            ], "wagen.pdf");
+        Assert.Equal("004/01", result.Hints.LineCourse);
+        Assert.Equal("29.12.2026", result.Hints.Validity);
+        Assert.Equal(new[] { "6151", "6152", "6153" }, result.Rows.Select(row => row.TripNumber));
+        Assert.Equal("00:37", result.Rows[2].TimingPoints[1].Time);
+    }
+
+    [Fact]
     public void Bus_columns_are_numbered_by_departure_and_keep_replacement_platforms()
     {
         var result = DutyTemplateErsatzfahrplanParser.ParseTextLines(

@@ -206,6 +206,9 @@ public static class BetriebProfileStore
             : new DropboxSettings
             {
                 FolderPath = folder,
+                // Only suggest the common host. Each profile needs its own tenant key.
+                ServerUrl = copyTokensFrom.UseServer && Uri.TryCreate(copyTokensFrom.ServerUrl,UriKind.Absolute,out var host)
+                    ? host.GetLeftPart(UriPartial.Authority) : "",
                 AccessToken = copyTokensFrom.AccessToken,
                 RefreshToken = copyTokensFrom.RefreshToken,
                 AppKey = copyTokensFrom.AppKey,

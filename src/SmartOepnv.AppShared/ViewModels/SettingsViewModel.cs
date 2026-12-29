@@ -1182,7 +1182,7 @@ public partial class SettingsViewModel : ObservableObject
         PersistFolderPath();
 
         var answer = MessageBox.Show(
-            "Fehlende Planer-Dateien im Dropbox-Ordner anlegen?\n\n" +
+            "Fehlende Planer-Dateien im Betriebsordner anlegen?\n\n" +
             $"• {DropboxConstants.PlanerWorkspaceFileName}\n" +
             $"• {DropboxConstants.PlanerSessionFileName}\n\n" +
             "Nur für die Ersteinrichtung – vorhandene Dateien werden nicht überschrieben.",

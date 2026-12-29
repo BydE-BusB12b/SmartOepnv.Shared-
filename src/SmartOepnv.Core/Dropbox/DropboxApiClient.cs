@@ -12,18 +12,17 @@ public readonly record struct DropboxNamedFileMetadata(
     long SizeBytes,
     string? ContentHash = null);
 
-public sealed class DropboxApiClient
+public sealed partial class DropboxApiClient
 {
     private readonly DropboxSettingsStore _store;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(10) };
-    private readonly HttpClient _uploadHttp = new()
-    {
-        Timeout = TimeSpan.FromMinutes(DropboxConstants.UploadTimeoutMinutes)
-    };
+    private readonly HttpClient _http;
+    private readonly HttpClient _uploadHttp;
 
     public DropboxApiClient(DropboxSettingsStore store)
     {
         _store = store;
+        _http = new HttpClient(new SyncTransport(store)) { Timeout = TimeSpan.FromMinutes(10) };
+        _uploadHttp = new HttpClient(new SyncTransport(store)) { Timeout = TimeSpan.FromMinutes(DropboxConstants.UploadTimeoutMinutes) };
     }
 
     public DropboxSettings Settings => _store.Load();
@@ -68,6 +67,7 @@ public sealed class DropboxApiClient
     public async Task ExchangeCodeForTokensAsync(string code, CancellationToken ct = default)
     {
         var s = Settings;
+        if (s.UseServer) throw new InvalidOperationException("Bitte zuerst auf Dropbox umstellen.");
         var body = new Dictionary<string, string>
         {
             ["code"] = code,
@@ -95,6 +95,7 @@ public sealed class DropboxApiClient
     public async Task<bool> RefreshAccessTokenAsync(CancellationToken ct = default)
     {
         var s = Settings;
+        if (s.UseServer) return false;
         if (string.IsNullOrWhiteSpace(s.RefreshToken))
         {
             return false;
@@ -1450,6 +1451,7 @@ public sealed class DropboxApiClient
     private Task<string> GetValidAccessTokenAsync(CancellationToken ct)
     {
         var s = Settings;
+        if (s.UseServer) return Task.FromResult(SyncTransport.Marker(s));
         if (string.IsNullOrWhiteSpace(s.AccessToken))
         {
             throw new InvalidOperationException("Nicht mit Dropbox verbunden.");

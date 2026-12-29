@@ -52,6 +52,14 @@ public static class ZblMessageService
         var commandId = KomCommandId.New();
         var fileName = BuildFileName(phoneRaw);
         var payload = BuildPayloadJson(phoneRaw, text, commandId);
+        var source=dropbox.Settings;
+        if(source.UseServer)
+        {
+            if(await LiveDispatch.Send(source,payload,ct).ConfigureAwait(false))return commandId;
+            var current=dropbox.Settings;
+            if(!current.UseServer || SyncTransport.Marker(current)!=SyncTransport.Marker(source))
+                throw new InvalidOperationException("Betrieb oder Verbindung gewechselt.");
+        }
         await dropbox.UploadNamedFileAsync(fileName, payload, ct).ConfigureAwait(false);
         return commandId;
     }

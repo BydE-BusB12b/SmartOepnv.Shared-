@@ -19,7 +19,7 @@
             Background="{DynamicResource SmartSurfaceBrush}">
         <StackPanel>
             <TextBlock x:Name="MessageText"
-                       Text="Planer-Arbeitsstand wird lokal gespeichert. Nach Dropbox: kleine planer_workspace.json (Dienste, Dispo, …), nur bei Änderung planer_routes.json, Versionen und Ansagen – danach schließen."
+                       Text="{DynamicResource Sync.Saving}"
                        TextWrapping="Wrap"
                        TextAlignment="Center"
                        FontSize="15"

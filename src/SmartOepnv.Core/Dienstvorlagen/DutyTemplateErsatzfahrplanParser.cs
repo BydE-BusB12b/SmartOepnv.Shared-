@@ -23,15 +23,49 @@ public static class DutyTemplateErsatzfahrplanParser
     public static DutyTemplateImportResult ParsePdfWithHints(string filePath) =>
         ParseTextLines(SimplePdfTextExtractor.ExtractRawLines(filePath), filePath);
 
-    public static DutyTemplateImportResult ParseTextLines(IReadOnlyList<string> lines, string filePath) =>
-        BuildImportResultFromBlocks(ExtractDirectionBlocks(lines), filePath, ExtractValidity(lines),
-            MatchLine(string.Join(" ", lines.Take(12))));
+    public static DutyTemplateImportResult ParseTextLines(IReadOnlyList<string> lines, string filePath)
+    {
+        var courses = lines.Select(s => Regex.Match(s.Trim(), @"^Wagen\s+\d+:\s*(\d+/\d+)$"))
+            .Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct().ToArray();
+        if (courses.Length == 1)
+            lines = NormalizeVehicleTables(lines);
+        return BuildImportResultFromBlocks(ExtractDirectionBlocks(lines), filePath, ExtractValidity(lines),
+            MatchLine(string.Join(" ", lines.Take(12))), courses.Length == 1 ? courses[0] : null);
+    }
+
+    private static List<string> NormalizeVehicleTables(IReadOnlyList<string> lines)
+    {
+        var result = new List<string>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i].Trim();
+            if (Regex.IsMatch(line, @"^\d{4}(?:\s+\d{4})*$") && i + 1 < lines.Count &&
+                lines[i + 1].Contains("Ersatzhaltestelle", StringComparison.OrdinalIgnoreCase))
+            {
+                result.Add("Bahnhof Ersatzhaltestelle " + line);
+                i++;
+                continue;
+            }
+            if (line.Contains("(H)"))
+            {
+                // Das senkrechte Datum erscheint als einzelne Zeichen vor den Stationen.
+                line = Regex.Replace(line, @"^[\d.](?:\s+[\d.])*\s+(?=\p{L})", "");
+                line = line.Replace(" | ", " ");
+                if (Regex.IsMatch(line, @"\s(?:ab|an)$") && i + 1 < lines.Count &&
+                    Regex.IsMatch(lines[i + 1].Trim(), @"^\d{1,2}:\d{2}(?:\s+\d{1,2}:\d{2})*$"))
+                    line += " " + lines[++i].Trim();
+            }
+            result.Add(line);
+        }
+        return result;
+    }
 
     internal static DutyTemplateImportResult BuildImportResultFromBlocks(
         IReadOnlyList<DirectionBlock> blocks,
         string filePath,
         string validity,
-        string? detectedLine = null)
+        string? detectedLine = null,
+        string? explicitCourse = null)
     {
         if (blocks.Count == 0)
         {
@@ -55,7 +89,7 @@ public static class DutyTemplateErsatzfahrplanParser
 
         foreach (var block in blocks)
         {
-            result.AddRange(BuildImportRowsForDirection(block, metadata, vehicle, directionNo));
+            result.AddRange(BuildImportRowsForDirection(block, metadata, vehicle, directionNo, explicitCourse));
             directionNo++;
         }
 
@@ -65,6 +99,17 @@ public static class DutyTemplateErsatzfahrplanParser
         result = result.OrderBy(row => DutyTemplateCalculator.ToOperatingDaySortKey(
                 DutyTemplateCalculator.ParseMinutes(row.FromTime) ?? int.MaxValue, spansMidnight))
             .ThenBy(row => CompareTripNumberSortKey(row.TripNumber)).ToList();
+        // Ein fortlaufend nummerierter Wagenumlauf kann vor dem Betriebstag beginnen.
+        if (explicitCourse != null && result.Count > 1)
+        {
+            var numbered = result.OrderBy(row => CompareTripNumberSortKey(row.TripNumber)).ToList();
+            var first = CompareTripNumberSortKey(numbered[0].TripNumber);
+            var offset = result.IndexOf(numbered[0]);
+            if (first != int.MaxValue && numbered.Select((row, i) =>
+                    CompareTripNumberSortKey(row.TripNumber) == first + i &&
+                    row == result[(offset + i) % result.Count]).All(matches => matches))
+                result = numbered;
+        }
         DutyTemplateBusTrips.NumberAndLink(result);
 
         return new DutyTemplateImportResult
@@ -75,7 +120,7 @@ public static class DutyTemplateErsatzfahrplanParser
                 Line = metadata.Line,
                 Route = metadata.Route,
                 VehicleNumber = vehicle,
-                LineCourse = BuildLineCourse(metadata.Line, vehicle),
+                LineCourse = explicitCourse ?? BuildLineCourse(metadata.Line, vehicle),
                 Validity = validity
             }
         };
@@ -149,7 +194,7 @@ public static class DutyTemplateErsatzfahrplanParser
     {
         foreach (var line in lines)
         {
-            var day = Regex.Match(line, @"\bgültig\s+am\s+(\d{1,2}\.\d{1,2}\.\d{4})\b",
+            var day = Regex.Match(line, @"\bgültig(?:\s+am\s+|:\s*)(\d{1,2}\.\d{1,2}\.\d{4})\b",
                 RegexOptions.IgnoreCase);
             if (day.Success)
             {
@@ -607,7 +652,8 @@ public static class DutyTemplateErsatzfahrplanParser
         DirectionBlock block,
         ErsatzfahrplanMetadata metadata,
         string vehicleNumber,
-        int directionNo)
+        int directionNo,
+        string? explicitCourse)
     {
         if (block.Rows.Count == 0)
         {
@@ -615,7 +661,7 @@ public static class DutyTemplateErsatzfahrplanParser
         }
 
         var vehicle = string.IsNullOrWhiteSpace(block.VehicleNumber) ? vehicleNumber : block.VehicleNumber;
-        var lineCourse = BuildLineCourse(metadata.Line, vehicle);
+        var lineCourse = explicitCourse ?? BuildLineCourse(metadata.Line, vehicle);
 
         var destination = string.IsNullOrWhiteSpace(block.RouteLabel)
             ? metadata.Destination

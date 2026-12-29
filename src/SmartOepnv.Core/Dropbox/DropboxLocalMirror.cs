@@ -15,6 +15,7 @@ public static class DropboxLocalMirror
 
     public static string? TryGetHydratedFile(string relativeUnixPath)
     {
+        if (AppServices.IsInitialized && AppServices.Dropbox.Settings.UseServer) return null;
         if (string.IsNullOrWhiteSpace(relativeUnixPath) ||
             relativeUnixPath.Contains("..", StringComparison.Ordinal))
         {

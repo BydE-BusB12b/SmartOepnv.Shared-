@@ -1767,6 +1767,7 @@ public sealed class UmlaufImportDialog : Window
                 _trips.Clear();
                 foreach (var card in prepared)
                 {
+                    card.SchoolHolidayMode = GetDefaultSchoolHolidayMode();
                     _trips.Add(card);
                 }
             }
@@ -1836,6 +1837,7 @@ public sealed class UmlaufImportDialog : Window
             _trips.Clear();
             foreach (var card in cards)
             {
+                card.SchoolHolidayMode = GetDefaultSchoolHolidayMode();
                 _trips.Add(card);
             }
         }
@@ -1888,7 +1890,6 @@ public sealed class UmlaufImportDialog : Window
                 StopsLocked = true
             };
             card.SetOperatingDays(days);
-            card.SchoolHolidayMode = GetDefaultSchoolHolidayMode();
             card.Stops = row.TimingPoints.Select(point =>
             {
                 var known = existingStops[DutyTemplateStopNameHelper.NormalizeForMatch(point.StopHint)]
@@ -2029,7 +2030,6 @@ public sealed class UmlaufImportDialog : Window
                     : null
             };
             card.SetOperatingDays(defaultDays);
-            card.SchoolHolidayMode = GetDefaultSchoolHolidayMode();
             card.Stops = UmlaufImportPlanner.BuildStopsFromTemplate(
                 _editor,
                 card.TemplateRouteKey,

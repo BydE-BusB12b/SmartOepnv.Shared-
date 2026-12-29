@@ -11,6 +11,12 @@ public sealed class DropboxSettings
     public string? ConnectedAccountName { get; set; }
     public string? ConnectedAccountEmail { get; set; }
 
-    public bool IsConnected =>
-        !string.IsNullOrWhiteSpace(AccessToken) && !string.IsNullOrWhiteSpace(RefreshToken);
+    public string? PreviousDropboxFolder { get; set; }
+    public string? PairedServerFolder { get; set; }
+    public bool UseServer { get; set; }
+    public string ServerUrl { get; set; } = "";
+    public string ServerKey { get; set; } = "";
+    public bool IsConnected => UseServer
+        ? !string.IsNullOrWhiteSpace(ServerKey) && !string.IsNullOrWhiteSpace(ServerUrl)
+        : !string.IsNullOrWhiteSpace(AccessToken) && !string.IsNullOrWhiteSpace(RefreshToken);
 }

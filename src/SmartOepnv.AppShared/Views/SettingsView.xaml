@@ -7,11 +7,11 @@
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <conv:FilePathToImageConverter x:Key="FilePathToImageConverter" />
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel MaxWidth="820">
+    <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel x:Name="SettingsBody" MaxWidth="820">
             <TextBlock Text="Einstellungen" Style="{StaticResource SmartPageTitleStyle}" />
             <TextBlock Style="{StaticResource SmartPageSubtitleStyle}"
-                       Text="Dropbox-Verbindung, Firmenlogos und Ordnerpfad – kompatibel zur GPSAnsagen-App (routes_export.json)." />
+                       Text="Datenverbindung, Firmenlogos und Ordnerpfad – kompatibel zur GPSAnsagen-App (routes_export.json)." />
             <TextBlock Margin="0,0,0,16"
                        Opacity="0.7"
                        FontSize="12"
@@ -309,14 +309,14 @@
                 <StackPanel>
                     <TextBlock Text="Funk / VoIP" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
                     <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
-                               Text="Smart ÖPNV Funk – Server-Einstellungen und Konfiguration für Tablets (Dropbox)." />
+                               Text="Smart ÖPNV Funk – Server-Einstellungen und Konfiguration für Tablets." />
                     <TextBlock Text="{Binding VoipStatusMessage}" Opacity="0.85" TextWrapping="Wrap" Margin="0,0,0,12" />
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <Button Content="VoIP-Einstellungen"
                                 Command="{Binding OpenVoipSettingsCommand}"
                                 Style="{StaticResource MaterialDesignRaisedButton}"
                                 Margin="0,0,8,0" />
-                        <Button Content="VoIP-Config nach Dropbox"
+                        <Button Content="{DynamicResource Sync.Voip}"
                                 Command="{Binding PublishVoipConfigCommand}"
                                 Style="{StaticResource MaterialDesignOutlinedButton}" />
                     </StackPanel>
@@ -354,7 +354,125 @@
 
             <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{StaticResource SmartSurfaceBrush}" Margin="0,0,0,16">
                 <StackPanel>
-                    <TextBlock Text="Dropbox" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
+                    <TextBlock x:Name="ProviderTitle" Text="Datenverbindung" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
+                    <TextBlock x:Name="ActiveProvider" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Margin="0,8">
+                        <RadioButton x:Name="UseDropbox" GroupName="SyncProvider" Content="Dropbox" Margin="0,0,24,0" IsChecked="True"/>
+                        <RadioButton x:Name="UseServer" GroupName="SyncProvider" Content="Eigener Server"/>
+                    </StackPanel>
+                    <StackPanel IsEnabled="{Binding IsChecked, ElementName=UseServer}">
+                        <TextBox x:Name="ServiceAddress" materialDesign:HintAssist.Hint="HTTPS-Basisadresse, z. B. https://sync.example.de"/>
+                        <PasswordBox x:Name="ServiceKey" materialDesign:HintAssist.Hint="Geräteschlüssel" Margin="0,8"/>
+                    </StackPanel>
+                    <Expander x:Name="TenantPanel" Header="Betrieb einrichten oder aus Dropbox umziehen" Visibility="Collapsed"
+                              IsEnabled="{Binding IsChecked, ElementName=UseServer}" Margin="0,6,0,10">
+                        <StackPanel Margin="10">
+                            <TextBlock x:Name="TenantFolder" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock TextWrapping="Wrap" Text="Oben die gemeinsame HTTPS-Adresse ohne Betriebspfad eintragen. Geräteschlüssel leer lassen. Mit dem Betriebsschlüssel über „Betrieb initialisieren“ den vorhandenen Betrieb verbinden. Ein neuer Betrieb oder eine Vollkopie erfordert den globalen Verwaltungsschlüssel."/>
+                            <PasswordBox x:Name="AdminKey" Margin="0,8" materialDesign:HintAssist.Hint="Verwaltungsschl&#252;ssel des Servers"/>
+                            <WrapPanel>
+                                <Button Content="Betrieb initialisieren" Click="InitializeTenant" Margin="0,0,8,6"/>
+                                <Button Content="Dropbox-Ordner komplett kopieren" Click="MigrateTenant" Margin="0,0,8,6"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="TenantProgress" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Expander>
+                    <TextBlock Text="Vor dem Wechsel alle laufenden Schreibzugriffe beenden und den Zielbestand pr&#252;fen." TextWrapping="Wrap"/>
+                    <WrapPanel Margin="0,10">
+                        <Button Content="Server prüfen" Click="CheckServer" IsEnabled="{Binding IsChecked, ElementName=UseServer}" Margin="0,0,8,4"/>
+                        <Button Content="Verbindung übernehmen" Click="SaveProvider" Margin="0,0,8,4"/>
+                    </WrapPanel>
+                    <Button x:Name="SupplementButton" Content="Dropbox-Nachträge übernehmen" Click="OpenSupplement"
+                            HorizontalAlignment="Left" Margin="0,4,0,12" Visibility="Collapsed"
+                            IsEnabled="{Binding IsChecked, ElementName=UseServer}"/>
+                    <StackPanel x:Name="PairPanel" Visibility="Collapsed" IsEnabled="{Binding IsChecked, ElementName=UseServer}">
+                        <StackPanel x:Name="InvitePanel">
+                            <TextBlock Text="Neues Ger&#228;t koppeln" FontWeight="Bold"/>
+                            <TextBox x:Name="PairName" MaxLength="60" materialDesign:HintAssist.Hint="Eindeutiger Name, z. B. Tablet Nord"/>
+                            <ComboBox x:Name="PairRole" SelectionChanged="PairRoleChanged" SelectedIndex="0" Margin="0,8">
+                                <ComboBoxItem Content="Tablet"/>
+                                <ComboBoxItem Content="Leitstelle"/>
+                                <ComboBoxItem Content="Zeitwirtschaft (Check-In)"/>
+                            </ComboBox>
+                            <StackPanel x:Name="TerminalPanel" Visibility="Collapsed">
+                                <TextBox x:Name="TerminalCompany" MaxLength="100" materialDesign:HintAssist.Hint="Unternehmer"/>
+                                <TextBox x:Name="TerminalPhone" MaxLength="20" materialDesign:HintAssist.Hint="Eindeutige Terminal-Telefonnummer (nur Ziffern)" Margin="0,6,0,10"/>
+                            </StackPanel>
+                            <StackPanel x:Name="TabletModePanel">
+                                <TextBlock Text="Fahrzeug bei Einrichtung"/>
+                                <ComboBox x:Name="PairBus" Margin="0,6,0,10" SelectedIndex="1" SelectionChanged="PairModeChanged">
+                                    <ComboBoxItem Content="Variabler KOM bei jeder Anmeldung"/>
+                                    <ComboBoxItem Content="Nur Verbindung einrichten (KOM unverändert)"/>
+                                    <ComboBoxItem Content="Festes Fahrzeug"/>
+                                </ComboBox>
+                                <StackPanel x:Name="FixedBusPanel" Visibility="Collapsed">
+                                    <ComboBox x:Name="FixedBus" Margin="0,4,0,10" DropDownOpened="RefreshPairBuses"
+                                              materialDesign:HintAssist.Hint="Fahrzeug nach KOM-Nummer auswählen"/>
+                                    <TextBlock x:Name="FixedBusInfo" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <Button Content="QR-Code und Einmalcode erstellen" Click="PairDevice" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                        <StackPanel x:Name="RedeemPanel">
+                            <TextBlock Text="Beim Verbinden wird der Betriebsordner des Servers &#252;bernommen." TextWrapping="Wrap"/>
+                            <TextBox x:Name="PairCode" MaxLength="24" CharacterCasing="Upper" materialDesign:HintAssist.Hint="Einmalcode aus dem Planer"/>
+                            <Button Margin="0,8" Content="Leitstelle mit Einmalcode verbinden" Click="PairDevice" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock x:Name="ProviderResult" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="SupportArea" Visibility="Collapsed" Margin="0,18,0,6">
+                        <TextBlock Text="Administration" FontSize="18" FontWeight="SemiBold"/>
+                        <Expander Header="Smart ÖPNV Support" Margin="0,8" Expanded="SupportStatus">
+                            <StackPanel Margin="10">
+                                <TextBlock TextWrapping="Wrap" Text="Nur für diesen Betrieb. Der Support sieht CPU, Arbeitsspeicher, freien Speicher, Fehlerzahl und Anzahl aktiver Geräte. Keine Bearbeitung oder Einsicht in Betriebsdateien."/>
+                                <TextBox x:Name="SupportUrl" IsReadOnly="True" Margin="0,8" materialDesign:HintAssist.Hint="Betriebsadresse für den Support"/>
+                                <ComboBox x:Name="Duration" SelectedIndex="0">
+                                    <ComboBoxItem Content="30 Minuten"/><ComboBoxItem Content="2 Stunden"/>
+                                    <ComboBoxItem Content="24 Stunden"/><ComboBoxItem Content="Dauerhaft bis zum Widerruf"/>
+                                </ComboBox>
+                                <CheckBox x:Name="AllowLogs" Margin="0,10" Content="Fehlerprotokoll zusätzlich freigeben"/>
+                                <WrapPanel>
+                                    <Button Content="Einmalcode erstellen" Click="CreateSupport" Margin="0,4,8,4"/>
+                                    <Button Content="Zugriff widerrufen" Click="RevokeSupport" Margin="0,4,8,4"/>
+                                    <Button Content="Status abrufen" Click="SupportStatus" Margin="0,4"/>
+                                </WrapPanel>
+                                <TextBox x:Name="SupportCode" IsReadOnly="True" FontSize="19" Visibility="Collapsed"/>
+                                <TextBlock x:Name="SupportInfo" TextWrapping="Wrap" Margin="0,10"/>
+                                <Button HorizontalAlignment="Left" Content="Als Support verbinden" Click="ConnectSupport"/>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                    <Expander x:Name="Monitor" Header="Serververwaltung" Expanded="StartMonitor" Collapsed="StopMonitor" Margin="0,14">
+                        <StackPanel Margin="0,12">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="Serverstatus" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center"/>
+                                <Button Margin="18,0,0,0" Click="CheckHealth" Content="Jetzt pr&#252;fen"/>
+                            </StackPanel>
+                            <StackPanel x:Name="HealthRows"/>
+                            <TextBlock x:Name="ResourceWarning" FontWeight="Bold" Foreground="OrangeRed" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="UsageSummary" TextWrapping="Wrap" Margin="0,6"/>
+                            <StackPanel x:Name="ManageTools" Visibility="Collapsed">
+                                <TextBlock FontWeight="SemiBold" Text="Wartung" Margin="0,8,0,6"/>
+                                <WrapPanel>
+                                    <Button Content="Jetzt sichern" Tag="backup" Click="Manage" Margin="0,0,6,6"/>
+                                    <Button Content="Wiederherstellen..." Tag="restore" Click="Manage" Margin="0,0,6,6"/>
+                                    <Button Content="Fehlerprotokoll" Tag="logs" Click="Manage" Margin="0,0,6,6"/>
+                                    <Button Content="Server aktualisieren..." Tag="update" Click="Manage" Margin="0,0,6,6"/>
+                                </WrapPanel>
+                                <TextBlock FontWeight="SemiBold" Text="Ger&#228;tezugang" Margin="0,6"/>
+                                <WrapPanel>
+                                    <ComboBox x:Name="ManagedDevice" Width="245" DisplayMemberPath="Label" SelectedValuePath="Name" Margin="0,0,8,6"/>
+                                    <Button Content="Sperren" Tag="block" Click="Manage" Margin="0,0,6,6"/>
+                                    <Button Content="Freigeben" Tag="unblock" Click="Manage" Margin="0,0,6,6"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="ActionResult" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                            </StackPanel>
+                            <DataGrid x:Name="Clients" AutoGenerateColumns="True" IsReadOnly="True" MaxHeight="320" CanUserAddRows="False"/>
+                            <TextBlock Text="Online bei Kontakt innerhalb von 120 s. Datenmengen sind Näherungswerte ohne Protokoll-Overhead. Aktualisierung alle 10 s." TextWrapping="Wrap" Margin="0,6"/>
+                        </StackPanel>
+                    </Expander>
+                    <StackPanel x:Name="DropboxAccountPanel">
+                    <TextBlock Text="Dropbox-Konto" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
                     <TextBlock Text="{Binding ConnectionStatus}" FontWeight="SemiBold"
                                Foreground="{StaticResource SmartAccentBrush}" Margin="0,0,0,8" />
                     <TextBlock Text="{Binding AccountInfo}" Opacity="0.85" Margin="0,0,0,16" />
@@ -371,6 +489,7 @@
                                 Command="{Binding TestConnectionCommand}"
                                 Style="{StaticResource MaterialDesignOutlinedButton}" />
                     </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </materialDesign:Card>
 
@@ -378,7 +497,7 @@
                 <StackPanel>
                     <TextBlock Text="Dropbox-Ordner" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
                     <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
-                               Text="Standard: /smart öpnv – anderer Ordner = anderer Betrieb (wie in der Android-App). „Ordnerpfad speichern“ wechselt bei abweichendem Pfad automatisch den Betrieb, sichert den aktuellen Stand und startet neu, damit die Dropbox-Daten geladen werden." />
+                               Text="Standard: /smart öpnv – anderer Ordner = anderer Betrieb (wie in der Android-App). „Ordnerpfad speichern“ wechselt bei abweichendem Pfad automatisch den Betrieb, sichert den aktuellen Stand und startet neu, damit die Betriebsdaten geladen werden." />
                     <TextBox Text="{Binding FolderPath, UpdateSourceTrigger=PropertyChanged}"
                              materialDesign:HintAssist.Hint="Ordnerpfad"
                              Margin="0,0,0,12" />
@@ -403,7 +522,7 @@
             <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{StaticResource SmartSurfaceBrush}" Margin="0,0,0,16"
                                  Visibility="{Binding ShowPlanerFolderSection, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <StackPanel>
-                    <TextBlock Text="Planer-Ordner (Dropbox)" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock Text="Planer-Ordner (Dropbox oder Server)" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
                     <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
                                Text="Anmeldung nur möglich, wenn im Ordner planer_workspace.json oder planer_session.json liegt. Bei neuer Installation einmalig initialisieren – danach nutzen alle Planer denselben Ordner." />
                     <Button Content="Planer-Ordner initialisieren"

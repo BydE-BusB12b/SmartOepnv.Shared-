@@ -256,6 +256,11 @@
                                 Command="{Binding SnapAllCommand}"
                                 Style="{StaticResource MaterialDesignOutlinedButton}"
                                 Margin="0,0,0,6" HorizontalAlignment="Stretch" />
+                        <Button Content="Linienweg vom Tablet"
+                                Command="{Binding ImportLineRecordingCommand}"
+                                Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Margin="0,0,0,6" HorizontalAlignment="Stretch"
+                                ToolTip="GPS-Aufnahme prüfen und in bearbeitbaren Abschnitten übernehmen" />
                         <Button Content="Alle Haltestellen verbinden"
                                 Command="{Binding AutoBuildRouteCommand}"
                                 Style="{StaticResource MaterialDesignOutlinedButton}"

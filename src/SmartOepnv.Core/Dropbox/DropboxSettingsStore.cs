@@ -15,6 +15,14 @@ public sealed class DropboxSettingsStore
         TypeInfoResolver = new DefaultJsonTypeInfoResolver()
     };
     private readonly string _settingsPath;
+    private DropboxSettings? snapshot;
+
+    // Isolated client for transfers. OAuth refresh must never switch the live provider.
+    internal DropboxSettingsStore(DropboxSettings settings)
+    {
+        _settingsPath = "";
+        snapshot = settings;
+    }
 
     public DropboxSettingsStore(string appSubfolder = "Planer")
     {
@@ -24,6 +32,7 @@ public sealed class DropboxSettingsStore
 
     public DropboxSettings Load()
     {
+        if (snapshot != null) return snapshot;
         if (!OperatingSystem.IsWindows())
         {
             return ReadJson(PlainPath()) ?? new DropboxSettings();
@@ -49,6 +58,7 @@ public sealed class DropboxSettingsStore
 
     public void Save(DropboxSettings settings)
     {
+        if (snapshot != null) { snapshot = settings; return; }
         var json = JsonSerializer.Serialize(settings, JsonOptions);
         if (!OperatingSystem.IsWindows())
         {

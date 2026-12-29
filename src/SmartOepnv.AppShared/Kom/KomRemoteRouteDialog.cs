@@ -114,7 +114,7 @@ public sealed class KomRemoteRouteDialog : Window
         root.Children.Add(status);
 
         var cancel = VehicleKomUi.MakeButton("Schließen", margin: new Thickness(0, 0, 8, 0), isCancel: true);
-        cancel.Click += (_, _) => { DialogResult = false; Close(); };
+        cancel.Click += (_, _) => Close();
         var send = VehicleKomUi.MakeButton(
             "Fernroute senden",
             primary: true,
@@ -140,6 +140,9 @@ public sealed class KomRemoteRouteDialog : Window
             pasInfo.IsEnabled = false;
             filterBox.IsEnabled = false;
             _sendGuard.BeginSend();
+            using var wait = new CancellationTokenSource();
+            void StopWaiting(object? sender, EventArgs args) => wait.Cancel();
+            Closed += StopWaiting;
             try
             {
                 var outcome = await KomCommandSendFlow.ExecuteAsync(
@@ -148,19 +151,26 @@ public sealed class KomRemoteRouteDialog : Window
                     vehicle.DisplayName,
                     phone,
                     KomRemoteRouteService.CommandType,
-                    ct => KomRemoteRouteService.UploadAsync(
-                        AppServices.Dropbox,
-                        phone,
-                        pick.Key,
-                        pasInfo.IsChecked == true,
-                        ct));
-                if (outcome == KomCommandSendOutcome.Success && IsLoaded)
+                    async ct =>
+                    {
+                        var id = await KomRemoteRouteService.UploadAsync(
+                            AppServices.Dropbox, phone, pick.Key, pasInfo.IsChecked == true, ct);
+                        // Der Auftrag ist übertragen. Schließen beendet nur die lokale Rückfrage.
+                        _sendGuard.EndSend();
+                        cancel.IsEnabled = true;
+                        return id;
+                    }, wait.Token);
+                if (outcome == KomCommandSendOutcome.Success && IsLoaded && !wait.IsCancellationRequested)
                 {
                     _sendGuard.EndSend();
                     DialogResult = true;
                     Close();
                     return;
                 }
+            }
+            catch (Exception) when (wait.IsCancellationRequested)
+            {
+                // Das Fenster ist geschlossen. Keine nachträgliche Fehlermeldung anzeigen.
             }
             catch (Exception ex)
             {
@@ -169,8 +179,9 @@ public sealed class KomRemoteRouteDialog : Window
             }
             finally
             {
+                Closed -= StopWaiting;
                 _sendGuard.EndSend();
-                if (IsLoaded)
+                if (IsLoaded && !wait.IsCancellationRequested)
                 {
                     send.IsEnabled = true;
                     cancel.IsEnabled = true;

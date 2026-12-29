@@ -152,6 +152,8 @@ public static class UiTheme
         resources[SystemColors.ControlTextBrushKey] = Brush(foreground);
 
         application.Resources = resources;
+        if (SmartOepnv.Core.AppServices.IsInitialized)
+            ProviderLabels.Apply(SmartOepnv.Core.AppServices.Dropbox.Settings.UseServer);
     }
 
     /// <summary>Schrift auf Flächen. Im Hellmodus dunkelblau, im Dunkelmodus weiß.</summary>
