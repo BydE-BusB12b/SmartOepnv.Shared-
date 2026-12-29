@@ -19,9 +19,9 @@
             <TextBlock Style="{StaticResource SmartPageSubtitleStyle}"
                        TextWrapping="Wrap"
                        Margin="0,0,0,8"
-                       Text="Fahrer melden Mängel in der App (max. 60 Zeichen). Hier Status setzen: Neu → In Bearbeitung → Erledigt. Abgehakte Einträge verschwinden auf dem Tablet, bleiben in Dropbox und im Planer sichtbar." />
+                       Text="Fahrer melden Mängel in der App (max. 60 Zeichen). Hier Status setzen: Neu → In Bearbeitung → Erledigt. Abgehakte Einträge verschwinden auf dem Tablet, bleiben im Betrieb gespeichert und im Planer sichtbar." />
             <StackPanel Orientation="Horizontal">
-                <Button Content="Aus Dropbox laden"
+                <Button Content="{DynamicResource Sync.Read}"
                         Command="{Binding LoadFromDropboxCommand}"
                         Style="{StaticResource MaterialDesignRaisedButton}"
                         Margin="0,0,8,0"
@@ -31,7 +31,7 @@
                         Style="{StaticResource MaterialDesignOutlinedButton}"
                         Margin="0,0,8,0"
                         Padding="14,4" />
-                <Button Content="Nach Dropbox speichern"
+                <Button Content="{DynamicResource Sync.Save}"
                         Command="{Binding SaveToDropboxCommand}"
                         Style="{StaticResource MaterialDesignRaisedButton}"
                         Margin="0,0,8,0"

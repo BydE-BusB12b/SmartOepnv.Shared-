@@ -10,15 +10,18 @@ namespace SmartOepnv.Core.Dienstvorlagen;
 public static class DutyTemplateExcelParser
 {
     private static readonly Regex TimeTokenRegex = new(@"\b(\d{1,2})[.:](\d{2})\b", RegexOptions.Compiled);
-    private static readonly Regex FahrtnrRegex = new(@"\b(\d{4})\b", RegexOptions.Compiled);
     private static readonly Regex BusPrefixRegex = new(@"^Bus\s*(\d{1,2})\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-    private static readonly Regex ValidityRegex = new(@"Gültig\s+vom\s+(.+)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     public static DutyTemplateImportResult ParseWithHints(string filePath)
     {
         var sheet = DutyTemplateExcelSheetReader.ReadFirstSheet(filePath);
         var blocks = ExtractDirectionBlocks(sheet);
-        return DutyTemplateErsatzfahrplanParser.BuildImportResultFromBlocks(blocks, filePath, ExtractValidity(sheet));
+        var headerRows = Enumerable.Range(1, Math.Min(sheet.MaxRow, 6))
+            .Select(row => sheet.RowTexts(row, 1, sheet.MaxCol).ToList()).ToList();
+        var headers = headerRows.Select(cells => string.Join(" ", cells)).ToList();
+        return DutyTemplateErsatzfahrplanParser.BuildImportResultFromBlocks(blocks, filePath,
+            DutyTemplateErsatzfahrplanParser.ExtractValidity(headerRows.SelectMany(cells => cells).Concat(headers).ToList()),
+            DutyTemplateErsatzfahrplanParser.MatchLine(string.Join(" ", headers)));
     }
 
     internal static List<DutyTemplateErsatzfahrplanParser.DirectionBlock> ExtractDirectionBlocks(
@@ -105,34 +108,6 @@ public static class DutyTemplateExcelParser
         return blocks;
     }
 
-    private static string ExtractValidity(DutyTemplateExcelSheetReader.ExcelSheetData sheet)
-    {
-        for (var row = 1; row <= Math.Min(sheet.MaxRow, 6); row++)
-        {
-            for (var col = 1; col <= Math.Max(sheet.MaxCol, 20); col++)
-            {
-                var cell = sheet.GetCell(row, col);
-                if (string.IsNullOrWhiteSpace(cell))
-                {
-                    continue;
-                }
-
-                var match = ValidityRegex.Match(cell);
-                if (match.Success)
-                {
-                    return match.Groups[1].Value.Trim();
-                }
-
-                if (cell.Contains("Gültig vom", StringComparison.OrdinalIgnoreCase))
-                {
-                    return cell.Replace("Gültig vom", string.Empty, StringComparison.OrdinalIgnoreCase).Trim();
-                }
-            }
-        }
-
-        return string.Empty;
-    }
-
     private static string ExtractVehicleNumber(DutyTemplateExcelSheetReader.ExcelSheetData sheet, int row)
     {
         for (var scanRow = row; scanRow >= Math.Max(1, row - 6); scanRow--)
@@ -189,13 +164,13 @@ public static class DutyTemplateExcelParser
                 continue;
             }
 
-            var match = FahrtnrRegex.Match(value);
+            var match = DutyTemplateErsatzfahrplanParser.CourseHeaderRegex.Match(value);
             if (!match.Success)
             {
                 continue;
             }
 
-            fahrtNumbers.Add(match.Groups[1].Value);
+            fahrtNumbers.Add(match.Groups[1].Value.ToUpperInvariant());
             courseColumns.Add(col);
         }
 
@@ -229,8 +204,8 @@ public static class DutyTemplateExcelParser
                 continue;
             }
 
-            var match = FahrtnrRegex.Match(value);
-            expandedNumbers.Add(match.Success ? match.Groups[1].Value : string.Empty);
+            var match = DutyTemplateErsatzfahrplanParser.CourseHeaderRegex.Match(value);
+            expandedNumbers.Add(match.Success ? match.Groups[1].Value.ToUpperInvariant() : string.Empty);
         }
 
         fahrtNumbers = expandedNumbers;

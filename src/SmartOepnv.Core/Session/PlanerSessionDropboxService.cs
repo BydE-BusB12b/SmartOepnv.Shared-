@@ -20,8 +20,10 @@ public sealed class PlanerSessionDropboxService
 
     public async Task<PlanerSessionDocument> LoadAsync(CancellationToken ct = default)
     {
-        if (!_dropbox.Settings.IsConnected)
+        var settings = _dropbox.Settings;
+        if (!settings.IsConnected)
         {
+            if (settings.UseServer) throw new InvalidOperationException("Serververbindung fehlt.");
             return ReadLocalCopy() ?? CreateAvailable();
         }
 
@@ -31,7 +33,7 @@ public sealed class PlanerSessionDropboxService
                 .ConfigureAwait(false);
             return Parse(json) ?? CreateAvailable();
         }
-        catch
+        catch when (!settings.UseServer && !_dropbox.Settings.UseServer)
         {
             return ReadLocalCopy() ?? CreateAvailable();
         }
@@ -42,13 +44,16 @@ public sealed class PlanerSessionDropboxService
         document.UpdatedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var json = Serialize(document);
 
-        if (_dropbox.Settings.IsConnected)
+        var settings = _dropbox.Settings;
+        if (settings.UseServer && !settings.IsConnected)
+            throw new InvalidOperationException("Serververbindung fehlt.");
+        if (settings.IsConnected)
         {
             await _dropbox.UploadNamedFileAsync(DropboxConstants.PlanerSessionFileName, json, ct)
                 .ConfigureAwait(false);
         }
 
-        WriteLocalCopy(json);
+        if (!settings.UseServer && !_dropbox.Settings.UseServer) WriteLocalCopy(json);
     }
 
     public static bool IsLockedByOther(PlanerSessionDocument document, string? ownSessionId = null)

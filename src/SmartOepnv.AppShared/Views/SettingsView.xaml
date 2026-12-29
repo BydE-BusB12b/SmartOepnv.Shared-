@@ -7,11 +7,127 @@
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <conv:FilePathToImageConverter x:Key="FilePathToImageConverter" />
     </UserControl.Resources>
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel MaxWidth="820">
+    <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel x:Name="SettingsBody" MaxWidth="820">
             <TextBlock Text="Einstellungen" Style="{StaticResource SmartPageTitleStyle}" />
             <TextBlock Style="{StaticResource SmartPageSubtitleStyle}"
-                       Text="Dropbox-Verbindung, Firmenlogos und Ordnerpfad – kompatibel zur GPSAnsagen-App (routes_export.json)." />
+                       Text="Datenverbindung, Firmenlogos und Ordnerpfad – kompatibel zur GPSAnsagen-App (routes_export.json)." />
+            <TextBlock Margin="0,0,0,16"
+                       Opacity="0.7"
+                       FontSize="12"
+                       Text="{Binding AppVersionLabel}" />
+
+            <materialDesign:Card Padding="24"
+                                 UniformCornerRadius="12"
+                                 Background="{StaticResource SmartSurfaceBrush}"
+                                 Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="Darstellung" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Heller Modus: sehr hellblaue Flächen, dunkelblaue Schrift. Dunkler Modus bleibt der Standard." />
+                    <CheckBox Content="Heller Modus"
+                              IsChecked="{Binding UseLightTheme, Mode=TwoWay}"
+                              Style="{StaticResource MaterialDesignCheckBox}" />
+                </StackPanel>
+            </materialDesign:Card>
+
+            <materialDesign:Card Padding="24"
+                                 UniformCornerRadius="12"
+                                 Background="{StaticResource SmartSurfaceBrush}"
+                                 Margin="0,0,0,16"
+                                 Visibility="{Binding ShowInteriorTextSection, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Innenanzeige" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Der Standardtext steht unten auf der Innenanzeige, wenn kein Liveticker und kein Hinweis der Route läuft." />
+                    <TextBox materialDesign:HintAssist.Hint="Standardtext"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding InteriorStandardText, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding InteriorTextStatus}" Opacity="0.85" Margin="0,0,0,12" TextWrapping="Wrap" />
+                    <Button Content="Innenanzeige speichern"
+                            Command="{Binding SaveInteriorTextCommand}"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource MaterialDesignRaisedButton}" />
+                </StackPanel>
+            </materialDesign:Card>
+
+            <materialDesign:Card Padding="24"
+                                 UniformCornerRadius="12"
+                                 Background="{StaticResource SmartSurfaceBrush}"
+                                 Margin="0,0,0,16"
+                                 Visibility="{Binding ShowInteriorTickerSection, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Liveticker" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Von und Bis legen fest, wann der Text läuft. Einträge können in der Zukunft liegen. Die eigene Datei geht an alle Fahrzeuge und hat Vorrang vor dem Hinweis der Route. Dieselbe Liste geht auch mit dem Routenpaket mit." />
+                    <TextBox materialDesign:HintAssist.Hint="Livetickertext"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding InteriorTickerDraft, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBox materialDesign:HintAssist.Hint="Von, zum Beispiel 16.11.2026 06:00"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding InteriorTickerFrom, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBox materialDesign:HintAssist.Hint="Bis, zum Beispiel 16.11.2026 09:00"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding InteriorTickerUntil, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Content="Eintrag hinzufügen"
+                                Command="{Binding AddInteriorTickerCommand}"
+                                Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Margin="0,0,8,0" />
+                        <Button Content="Eintrag entfernen"
+                                Command="{Binding RemoveInteriorTickerCommand}"
+                                Style="{StaticResource MaterialDesignOutlinedButton}" />
+                    </StackPanel>
+                    <ListBox ItemsSource="{Binding InteriorTickerRows}"
+                             SelectedItem="{Binding SelectedInteriorTicker}"
+                             DisplayMemberPath="Label"
+                             MinHeight="72"
+                             MaxHeight="160"
+                             Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding InteriorTickerStatus}" Opacity="0.85" Margin="0,0,0,12" TextWrapping="Wrap" />
+                    <Button Content="Liveticker speichern und senden"
+                            Command="{Binding SendInteriorTickerCommand}"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource MaterialDesignRaisedButton}" />
+                </StackPanel>
+            </materialDesign:Card>
+
+            <materialDesign:Card Padding="24"
+                                 UniformCornerRadius="12"
+                                 Background="{StaticResource SmartSurfaceBrush}"
+                                 Margin="0,0,0,16"
+                                 Visibility="{Binding ShowVdv454Section, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="VDV 454 / Verbund-Refs" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Codes für SIRI-VM/ET-Dry-Run und spätere Verbundanbindung. Werte mit dem Verbund abstimmen (OperatorRef, Codespaces)." />
+                    <TextBox materialDesign:HintAssist.Hint="ParticipantRef"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding Vdv454ParticipantRef, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBox materialDesign:HintAssist.Hint="OperatorRef"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding Vdv454OperatorRef, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBox materialDesign:HintAssist.Hint="Lokaler Codespace"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding Vdv454LocalCodespace, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBox materialDesign:HintAssist.Hint="Externer Stop-Codespace (z. B. de:vrr)"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding Vdv454ExternalStopCodespace, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding Vdv454RefsStatus}" Opacity="0.85" Margin="0,0,0,12" TextWrapping="Wrap" />
+                    <Button Content="Verbund-Refs speichern"
+                            Command="{Binding SaveVdv454RefsCommand}"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource MaterialDesignRaisedButton}" />
+                </StackPanel>
+            </materialDesign:Card>
 
             <materialDesign:Card Padding="24"
                                  UniformCornerRadius="12"
@@ -35,7 +151,7 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <Border Background="{StaticResource SmartPrimaryDarkBrush}"
+                    <Border Background="{DynamicResource SmartPanelBrush}"
                             CornerRadius="8"
                             Padding="16"
                             MinHeight="96"
@@ -69,6 +185,14 @@
                                 Style="{StaticResource MaterialDesignOutlinedButton}"
                                 Visibility="{Binding HasCompanyLogos, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     </StackPanel>
+
+                    <Separator Margin="0,16,0,12" Opacity="0.35" />
+                    <TextBlock Text="Smart-ÖPNV-Logo in PDFs" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <CheckBox Content="Smart-ÖPNV-Logo in PDF-Kopfzeilen anzeigen"
+                              IsChecked="{Binding ShowSmartOepnvLogoInPdfs, Mode=TwoWay}"
+                              Margin="0,0,0,4" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" FontSize="12"
+                               Text="Gilt für Disposition, Zeitwirtschaft, Bildfahrplan, Routenschnur, Einweisung u. a. Bei Mitteilungen weiterhin separat wählbar." />
                 </StackPanel>
             </materialDesign:Card>
 
@@ -97,9 +221,258 @@
                 </StackPanel>
             </materialDesign:Card>
 
+            <materialDesign:Card Padding="24"
+                                 UniformCornerRadius="12"
+                                 Background="{StaticResource SmartSurfaceBrush}"
+                                 Margin="0,0,0,16"
+                                 Visibility="{Binding ShowPlanerFolderSection, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Planer-Admin" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,8"
+                               Text="Anmeldung mit dem Namen Admin. Das Passwort gilt nur für den gerade aktiven Betrieb." />
+                    <TextBlock Text="{Binding ActiveBetriebLabel}" FontWeight="SemiBold" Margin="0,0,0,12" TextWrapping="Wrap" />
+                    <TextBox materialDesign:HintAssist.Hint="Prüfcode"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding AdminPasswordCheckCode, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBox materialDesign:HintAssist.Hint="Bisheriges Admin-Passwort"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding CurrentAdminPlannerPassword, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBox materialDesign:HintAssist.Hint="Neues Admin-Passwort"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding NewAdminPlannerPassword, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBox materialDesign:HintAssist.Hint="Neues Admin-Passwort bestätigen"
+                             Style="{StaticResource MaterialDesignOutlinedTextBox}"
+                             Text="{Binding ConfirmAdminPlannerPassword, UpdateSourceTrigger=PropertyChanged}"
+                             Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding AdminPlannerPasswordStatus}" Opacity="0.85" Margin="0,0,0,12" TextWrapping="Wrap" />
+                    <Button Content="Admin-Passwort speichern"
+                            Command="{Binding SaveAdminPlannerPasswordCommand}"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource MaterialDesignRaisedButton}" />
+                </StackPanel>
+            </materialDesign:Card>
+
+            <materialDesign:Card Padding="24"
+                                 UniformCornerRadius="12"
+                                 Background="{StaticResource SmartSurfaceBrush}"
+                                 Margin="0,0,0,16"
+                                 Visibility="{Binding ShowBrandingSection, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Haltestellenanzeige (DS009)" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Maximale Textlänge für Zieltext und Haltestellenanzeige im Planer. Entspricht der DS009-Einstellung (16/20) in der App – speichert nur die Eingabelänge, nicht das Telegramm." />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="16 Zeichen"
+                                Command="{Binding SetDs009TextLengthCommand}"
+                                CommandParameter="16"
+                                Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Margin="0,0,8,0"
+                                MinWidth="110" />
+                        <Button Content="20 Zeichen"
+                                Command="{Binding SetDs009TextLengthCommand}"
+                                CommandParameter="20"
+                                Style="{StaticResource MaterialDesignOutlinedButton}"
+                                MinWidth="110" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding Ds009TextLengthStatus}" Opacity="0.85" Margin="0,10,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+            </materialDesign:Card>
+
+            <materialDesign:Card Padding="24"
+                                 UniformCornerRadius="12"
+                                 Background="{StaticResource SmartSurfaceBrush}"
+                                 Margin="0,0,0,16"
+                                 Visibility="{Binding ShowBrandingSection, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Ansagen – Sondergong" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Tondatei für die Checkbox „Sondergong“ unter Ansagen → Ton &amp; Import. Wird vor die Zusammenfüge-Sequenz gesetzt (nach dem normalen Gong, falls aktiv)." />
+                    <TextBlock Text="{Binding SondergongFileLabel}" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding SondergongStatus}" Opacity="0.85" Margin="0,0,0,12" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Sondergong wählen…"
+                                Command="{Binding ChooseSondergongSoundCommand}"
+                                Style="{StaticResource MaterialDesignRaisedButton}"
+                                Margin="0,0,8,0" />
+                        <Button Content="Entfernen"
+                                Command="{Binding ClearSondergongSoundCommand}"
+                                Style="{StaticResource MaterialDesignOutlinedButton}" />
+                    </StackPanel>
+                </StackPanel>
+            </materialDesign:Card>
+
+            <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{StaticResource SmartSurfaceBrush}" Margin="0,0,0,16"
+                                 Visibility="{Binding ShowVoipSection, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Funk / VoIP" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Smart ÖPNV Funk – Server-Einstellungen und Konfiguration für Tablets." />
+                    <TextBlock Text="{Binding VoipStatusMessage}" Opacity="0.85" TextWrapping="Wrap" Margin="0,0,0,12" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button Content="VoIP-Einstellungen"
+                                Command="{Binding OpenVoipSettingsCommand}"
+                                Style="{StaticResource MaterialDesignRaisedButton}"
+                                Margin="0,0,8,0" />
+                        <Button Content="{DynamicResource Sync.Voip}"
+                                Command="{Binding PublishVoipConfigCommand}"
+                                Style="{StaticResource MaterialDesignOutlinedButton}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding VoipPublishStatus}" Opacity="0.85" TextWrapping="Wrap" />
+                </StackPanel>
+            </materialDesign:Card>
+
+            <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{StaticResource SmartSurfaceBrush}" Margin="0,0,0,16"
+                                 Visibility="{Binding ShowPlannerManualExport, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Unterweisungsanleitung Planer" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Vollständige PDF-Anleitung für alle Planer-Bereiche (Routen, Disposition, Versand, …). Screenshots unter Assets/briefing/planner/ – siehe PLANER_LEITSTELLE_SCREENSHOT_GUIDE.md." />
+                    <Button Content="Planer-Anleitung als PDF erstellen"
+                            Command="{Binding ExportPlannerOperatorManualPdfCommand}"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource MaterialDesignRaisedButton}" />
+                    <TextBlock Text="{Binding OperatorManualExportStatus}" Opacity="0.85" Margin="0,12,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+            </materialDesign:Card>
+
+            <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{StaticResource SmartSurfaceBrush}" Margin="0,0,0,16"
+                                 Visibility="{Binding ShowLeitstelleManualExport, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="Unterweisungsanleitung Leitstelle" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
+                               Text="Vollständige PDF-Anleitung für Live-Karte, Fernsteuerung, Funk, Nachrichten und Versand. Screenshots unter Assets/briefing/leitstelle/." />
+                    <Button Content="Leitstelle-Anleitung als PDF erstellen"
+                            Command="{Binding ExportLeitstelleOperatorManualPdfCommand}"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource MaterialDesignRaisedButton}" />
+                    <TextBlock Text="{Binding OperatorManualExportStatus}" Opacity="0.85" Margin="0,12,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+            </materialDesign:Card>
+
             <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{StaticResource SmartSurfaceBrush}" Margin="0,0,0,16">
                 <StackPanel>
-                    <TextBlock Text="Dropbox" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
+                    <TextBlock x:Name="ProviderTitle" Text="Datenverbindung" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
+                    <TextBlock x:Name="ActiveProvider" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Margin="0,8">
+                        <RadioButton x:Name="UseDropbox" GroupName="SyncProvider" Content="Dropbox" Margin="0,0,24,0" IsChecked="True"/>
+                        <RadioButton x:Name="UseServer" GroupName="SyncProvider" Content="Eigener Server"/>
+                    </StackPanel>
+                    <StackPanel IsEnabled="{Binding IsChecked, ElementName=UseServer}">
+                        <TextBox x:Name="ServiceAddress" materialDesign:HintAssist.Hint="HTTPS-Basisadresse, z. B. https://sync.example.de"/>
+                        <PasswordBox x:Name="ServiceKey" materialDesign:HintAssist.Hint="Geräteschlüssel" Margin="0,8"/>
+                    </StackPanel>
+                    <Expander x:Name="TenantPanel" Header="Betrieb einrichten oder aus Dropbox umziehen" Visibility="Collapsed"
+                              IsEnabled="{Binding IsChecked, ElementName=UseServer}" Margin="0,6,0,10">
+                        <StackPanel Margin="10">
+                            <TextBlock x:Name="TenantFolder" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <TextBlock TextWrapping="Wrap" Text="Oben die gemeinsame HTTPS-Adresse ohne Betriebspfad eintragen. Geräteschlüssel leer lassen. Mit dem Betriebsschlüssel über „Betrieb initialisieren“ den vorhandenen Betrieb verbinden. Ein neuer Betrieb oder eine Vollkopie erfordert den globalen Verwaltungsschlüssel."/>
+                            <PasswordBox x:Name="AdminKey" Margin="0,8" materialDesign:HintAssist.Hint="Verwaltungsschl&#252;ssel des Servers"/>
+                            <WrapPanel>
+                                <Button Content="Betrieb initialisieren" Click="InitializeTenant" Margin="0,0,8,6"/>
+                                <Button Content="Dropbox-Ordner komplett kopieren" Click="MigrateTenant" Margin="0,0,8,6"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="TenantProgress" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Expander>
+                    <TextBlock Text="Vor dem Wechsel alle laufenden Schreibzugriffe beenden und den Zielbestand pr&#252;fen." TextWrapping="Wrap"/>
+                    <WrapPanel Margin="0,10">
+                        <Button Content="Server prüfen" Click="CheckServer" IsEnabled="{Binding IsChecked, ElementName=UseServer}" Margin="0,0,8,4"/>
+                        <Button Content="Verbindung übernehmen" Click="SaveProvider" Margin="0,0,8,4"/>
+                    </WrapPanel>
+                    <Button x:Name="SupplementButton" Content="Dropbox-Nachträge übernehmen" Click="OpenSupplement"
+                            HorizontalAlignment="Left" Margin="0,4,0,12" Visibility="Collapsed"
+                            IsEnabled="{Binding IsChecked, ElementName=UseServer}"/>
+                    <StackPanel x:Name="PairPanel" Visibility="Collapsed" IsEnabled="{Binding IsChecked, ElementName=UseServer}">
+                        <StackPanel x:Name="InvitePanel">
+                            <TextBlock Text="Neues Ger&#228;t koppeln" FontWeight="Bold"/>
+                            <TextBox x:Name="PairName" MaxLength="60" materialDesign:HintAssist.Hint="Eindeutiger Name, z. B. Tablet Nord"/>
+                            <ComboBox x:Name="PairRole" SelectionChanged="PairRoleChanged" SelectedIndex="0" Margin="0,8">
+                                <ComboBoxItem Content="Tablet"/>
+                                <ComboBoxItem Content="Leitstelle"/>
+                                <ComboBoxItem Content="Zeitwirtschaft (Check-In)"/>
+                            </ComboBox>
+                            <StackPanel x:Name="TerminalPanel" Visibility="Collapsed">
+                                <TextBox x:Name="TerminalCompany" MaxLength="100" materialDesign:HintAssist.Hint="Unternehmer"/>
+                                <TextBox x:Name="TerminalPhone" MaxLength="20" materialDesign:HintAssist.Hint="Eindeutige Terminal-Telefonnummer (nur Ziffern)" Margin="0,6,0,10"/>
+                            </StackPanel>
+                            <StackPanel x:Name="TabletModePanel">
+                                <TextBlock Text="Fahrzeug bei Einrichtung"/>
+                                <ComboBox x:Name="PairBus" Margin="0,6,0,10" SelectedIndex="1" SelectionChanged="PairModeChanged">
+                                    <ComboBoxItem Content="Variabler KOM bei jeder Anmeldung"/>
+                                    <ComboBoxItem Content="Nur Verbindung einrichten (KOM unverändert)"/>
+                                    <ComboBoxItem Content="Festes Fahrzeug"/>
+                                </ComboBox>
+                                <StackPanel x:Name="FixedBusPanel" Visibility="Collapsed">
+                                    <ComboBox x:Name="FixedBus" Margin="0,4,0,10" DropDownOpened="RefreshPairBuses"
+                                              materialDesign:HintAssist.Hint="Fahrzeug nach KOM-Nummer auswählen"/>
+                                    <TextBlock x:Name="FixedBusInfo" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                </StackPanel>
+                            </StackPanel>
+                            <Button Content="QR-Code und Einmalcode erstellen" Click="PairDevice" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                        <StackPanel x:Name="RedeemPanel">
+                            <TextBlock Text="Beim Verbinden wird der Betriebsordner des Servers &#252;bernommen." TextWrapping="Wrap"/>
+                            <TextBox x:Name="PairCode" MaxLength="24" CharacterCasing="Upper" materialDesign:HintAssist.Hint="Einmalcode aus dem Planer"/>
+                            <Button Margin="0,8" Content="Leitstelle mit Einmalcode verbinden" Click="PairDevice" HorizontalAlignment="Left"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock x:Name="ProviderResult" TextWrapping="Wrap"/>
+                    <StackPanel x:Name="SupportArea" Visibility="Collapsed" Margin="0,18,0,6">
+                        <TextBlock Text="Administration" FontSize="18" FontWeight="SemiBold"/>
+                        <Expander Header="Smart ÖPNV Support" Margin="0,8" Expanded="SupportStatus">
+                            <StackPanel Margin="10">
+                                <TextBlock TextWrapping="Wrap" Text="Nur für diesen Betrieb. Der Support sieht CPU, Arbeitsspeicher, freien Speicher, Fehlerzahl und Anzahl aktiver Geräte. Keine Bearbeitung oder Einsicht in Betriebsdateien."/>
+                                <TextBox x:Name="SupportUrl" IsReadOnly="True" Margin="0,8" materialDesign:HintAssist.Hint="Betriebsadresse für den Support"/>
+                                <ComboBox x:Name="Duration" SelectedIndex="0">
+                                    <ComboBoxItem Content="30 Minuten"/><ComboBoxItem Content="2 Stunden"/>
+                                    <ComboBoxItem Content="24 Stunden"/><ComboBoxItem Content="Dauerhaft bis zum Widerruf"/>
+                                </ComboBox>
+                                <CheckBox x:Name="AllowLogs" Margin="0,10" Content="Fehlerprotokoll zusätzlich freigeben"/>
+                                <WrapPanel>
+                                    <Button Content="Einmalcode erstellen" Click="CreateSupport" Margin="0,4,8,4"/>
+                                    <Button Content="Zugriff widerrufen" Click="RevokeSupport" Margin="0,4,8,4"/>
+                                    <Button Content="Status abrufen" Click="SupportStatus" Margin="0,4"/>
+                                </WrapPanel>
+                                <TextBox x:Name="SupportCode" IsReadOnly="True" FontSize="19" Visibility="Collapsed"/>
+                                <TextBlock x:Name="SupportInfo" TextWrapping="Wrap" Margin="0,10"/>
+                                <Button HorizontalAlignment="Left" Content="Als Support verbinden" Click="ConnectSupport"/>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                    <Expander x:Name="Monitor" Header="Serververwaltung" Expanded="StartMonitor" Collapsed="StopMonitor" Margin="0,14">
+                        <StackPanel Margin="0,12">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="Serverstatus" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center"/>
+                                <Button Margin="18,0,0,0" Click="CheckHealth" Content="Jetzt pr&#252;fen"/>
+                            </StackPanel>
+                            <StackPanel x:Name="HealthRows"/>
+                            <TextBlock x:Name="ResourceWarning" FontWeight="Bold" Foreground="OrangeRed" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="UsageSummary" TextWrapping="Wrap" Margin="0,6"/>
+                            <StackPanel x:Name="ManageTools" Visibility="Collapsed">
+                                <TextBlock FontWeight="SemiBold" Text="Wartung" Margin="0,8,0,6"/>
+                                <WrapPanel>
+                                    <Button Content="Jetzt sichern" Tag="backup" Click="Manage" Margin="0,0,6,6"/>
+                                    <Button Content="Wiederherstellen..." Tag="restore" Click="Manage" Margin="0,0,6,6"/>
+                                    <Button Content="Fehlerprotokoll" Tag="logs" Click="Manage" Margin="0,0,6,6"/>
+                                    <Button Content="Server aktualisieren..." Tag="update" Click="Manage" Margin="0,0,6,6"/>
+                                </WrapPanel>
+                                <TextBlock FontWeight="SemiBold" Text="Ger&#228;tezugang" Margin="0,6"/>
+                                <WrapPanel>
+                                    <ComboBox x:Name="ManagedDevice" Width="245" DisplayMemberPath="Label" SelectedValuePath="Name" Margin="0,0,8,6"/>
+                                    <Button Content="Sperren" Tag="block" Click="Manage" Margin="0,0,6,6"/>
+                                    <Button Content="Freigeben" Tag="unblock" Click="Manage" Margin="0,0,6,6"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="ActionResult" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                            </StackPanel>
+                            <DataGrid x:Name="Clients" AutoGenerateColumns="True" IsReadOnly="True" MaxHeight="320" CanUserAddRows="False"/>
+                            <TextBlock Text="Online bei Kontakt innerhalb von 120 s. Datenmengen sind Näherungswerte ohne Protokoll-Overhead. Aktualisierung alle 10 s." TextWrapping="Wrap" Margin="0,6"/>
+                        </StackPanel>
+                    </Expander>
+                    <StackPanel x:Name="DropboxAccountPanel">
+                    <TextBlock Text="Dropbox-Konto" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,12" />
                     <TextBlock Text="{Binding ConnectionStatus}" FontWeight="SemiBold"
                                Foreground="{StaticResource SmartAccentBrush}" Margin="0,0,0,8" />
                     <TextBlock Text="{Binding AccountInfo}" Opacity="0.85" Margin="0,0,0,16" />
@@ -116,6 +489,7 @@
                                 Command="{Binding TestConnectionCommand}"
                                 Style="{StaticResource MaterialDesignOutlinedButton}" />
                     </StackPanel>
+                    </StackPanel>
                 </StackPanel>
             </materialDesign:Card>
 
@@ -123,21 +497,32 @@
                 <StackPanel>
                     <TextBlock Text="Dropbox-Ordner" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
                     <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
-                               Text="Standard: /App/Smart ÖPNV – bei geteiltem Ordner ggf. abweichenden Pfad eintragen (wie in der Android-App). Der Pfad wird beim Verbindungstest, beim Verlassen der Seite und in „Dropbox einrichten“ beim Schließen automatisch gespeichert." />
+                               Text="Standard: /smart öpnv – anderer Ordner = anderer Betrieb (wie in der Android-App). „Ordnerpfad speichern“ wechselt bei abweichendem Pfad automatisch den Betrieb, sichert den aktuellen Stand und startet neu, damit die Betriebsdaten geladen werden." />
                     <TextBox Text="{Binding FolderPath, UpdateSourceTrigger=PropertyChanged}"
                              materialDesign:HintAssist.Hint="Ordnerpfad"
                              Margin="0,0,0,12" />
-                    <Button Content="Ordnerpfad speichern"
-                            Command="{Binding SaveFolderPathCommand}"
-                            HorizontalAlignment="Left"
-                            Style="{StaticResource MaterialDesignRaisedButton}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <Button Content="Ordnerpfad speichern"
+                                Command="{Binding SaveFolderPathCommand}"
+                                Style="{StaticResource MaterialDesignRaisedButton}"
+                                Margin="0,0,8,0" />
+                        <Button Content="Betrieb wechseln"
+                                Command="{Binding SwitchBetriebCommand}"
+                                Style="{StaticResource MaterialDesignOutlinedButton}"
+                                Visibility="{Binding ShowBetriebSwitch, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                    <TextBlock Opacity="0.85" TextWrapping="Wrap"
+                               Visibility="{Binding ShowBetriebSwitch, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Run Text="Aktiver Betrieb: " FontWeight="SemiBold" />
+                        <Run Text="{Binding ActiveBetriebLabel}" />
+                    </TextBlock>
                 </StackPanel>
             </materialDesign:Card>
 
             <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{StaticResource SmartSurfaceBrush}" Margin="0,0,0,16"
                                  Visibility="{Binding ShowPlanerFolderSection, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <StackPanel>
-                    <TextBlock Text="Planer-Ordner (Dropbox)" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
+                    <TextBlock Text="Planer-Ordner (Dropbox oder Server)" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8" />
                     <TextBlock TextWrapping="Wrap" Opacity="0.75" Margin="0,0,0,12"
                                Text="Anmeldung nur möglich, wenn im Ordner planer_workspace.json oder planer_session.json liegt. Bei neuer Installation einmalig initialisieren – danach nutzen alle Planer denselben Ordner." />
                     <Button Content="Planer-Ordner initialisieren"
@@ -149,18 +534,18 @@
                 </StackPanel>
             </materialDesign:Card>
 
-            <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{StaticResource SmartPrimaryDarkBrush}">
+            <materialDesign:Card Padding="24" UniformCornerRadius="12" Background="{DynamicResource SmartPanelBrush}">
                 <StackPanel>
-                    <TextBlock Text="Verbindungstest" FontSize="18" FontWeight="SemiBold" Foreground="White" Margin="0,0,0,8" />
-                    <TextBlock Text="{Binding TestResult}" Foreground="White" TextWrapping="Wrap" Margin="0,0,0,8" />
-                    <TextBlock Text="{Binding RouteFileInfo}" Foreground="White" Opacity="0.9" TextWrapping="Wrap" Margin="0,0,0,4" />
+                    <TextBlock Text="Verbindungstest" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource SmartForegroundBrush}" Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding TestResult}" Foreground="{DynamicResource SmartForegroundBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <TextBlock Text="{Binding RouteFileInfo}" Foreground="{DynamicResource SmartForegroundBrush}" Opacity="0.9" TextWrapping="Wrap" Margin="0,0,0,4" />
                     <TextBlock Text="{Binding PlanerFolderInfo}"
-                               Foreground="White"
+                               Foreground="{DynamicResource SmartForegroundBrush}"
                                Opacity="0.9"
                                TextWrapping="Wrap"
                                Margin="0,0,0,4"
                                Visibility="{Binding ShowPlanerFolderSection, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <TextBlock Text="{Binding FolderFilesSummary}" Foreground="White" Opacity="0.75" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding FolderFilesSummary}" Foreground="{DynamicResource SmartForegroundBrush}" Opacity="0.75" TextWrapping="Wrap" />
                 </StackPanel>
             </materialDesign:Card>
     </StackPanel>

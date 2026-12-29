@@ -7,10 +7,11 @@
              VerticalAlignment="Stretch"
              HorizontalAlignment="Stretch">
     <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <sev:SevAssetPathConverter x:Key="SevAssetPathConverter" />
     </UserControl.Resources>
 
-    <Grid Margin="0,2,0,4">
+    <TabControl><TabItem Header="SEV-Schilder"><Grid Margin="0,2,0,4">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MinWidth="280" />
             <ColumnDefinition Width="*" MinWidth="280" />
@@ -48,7 +49,7 @@
                                    FontSize="12"
                                    FontWeight="SemiBold"
                                    Margin="0,0,0,6" />
-                        <TextBlock Text="Vorlagen werden im Planer gespeichert und mit planer_workspace.json über Dropbox auf andere PCs übertragen (beim Beenden/Abmelden)."
+                        <TextBlock Text="Vorlagen werden im Planer gespeichert und mit planer_workspace.json über die aktive Verbindung auf andere PCs übertragen (beim Beenden/Abmelden)."
                                    Opacity="0.6"
                                    FontSize="10"
                                    TextWrapping="Wrap"
@@ -119,6 +120,30 @@
                                  Text="{Binding Line, UpdateSourceTrigger=PropertyChanged}"
                                  Margin="0,0,0,10"
                                  Padding="6,4" />
+
+                        <TextBlock Text="Ziel-Darstellung" Opacity="0.9" FontSize="12" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <RadioButton Content="Variante 1 (nur Ziel)"
+                                         IsChecked="{Binding IsDestinationOnlyVariantSelected}"
+                                         Margin="0,0,16,0"
+                                         FontSize="12"
+                                         GroupName="SevDestinationVariant" />
+                            <RadioButton Content="Variante 2 (Start + Ziel)"
+                                         IsChecked="{Binding IsStartAndDestinationVariantSelected}"
+                                         FontSize="12"
+                                         GroupName="SevDestinationVariant" />
+                        </StackPanel>
+
+                        <TextBlock Text="Startbahnhof"
+                                   Opacity="0.9"
+                                   FontSize="12"
+                                   Margin="0,0,0,4"
+                                   Visibility="{Binding IsStartAndDestinationVariant, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <TextBox materialDesign:HintAssist.Hint="leer = erste Haltestelle"
+                                 Text="{Binding StartStation, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="0,0,0,10"
+                                 Padding="6,4"
+                                 Visibility="{Binding IsStartAndDestinationVariant, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
                         <TextBlock Text="Ziel" Opacity="0.9" FontSize="12" Margin="0,0,0,4" />
                         <TextBox materialDesign:HintAssist.Hint="z. B. Krefeld, Hauptbahnhof oder Expressbus, …"
@@ -290,7 +315,7 @@
                                FontSize="10"
                                Margin="0,8,0,0"
                                FontStyle="Italic">
-                        Erste Haltestelle links, letzte Haltestelle rechts (Richtung Ziel). Das Ziel erscheint zusätzlich groß oben.
+                        Variante 1: nur Ziel (Pfeil links). Variante 2: Start · mittig &lt; &gt; · Ziel.
                     </TextBlock>
                 </StackPanel>
 
@@ -303,13 +328,13 @@
                         <Border Height="36" Background="#001F5B" CornerRadius="2" Margin="0,0,0,8">
                             <Grid Margin="8,4">
                                 <TextBlock Text="{Binding Line}"
-                                           Foreground="White"
+                                           Foreground="{DynamicResource SmartForegroundBrush}"
                                            FontWeight="Bold"
                                            FontSize="14"
                                            HorizontalAlignment="Left"
                                            VerticalAlignment="Center" />
                                 <TextBlock Text="Ersatzverkehr mit Bussen (SEV)"
-                                           Foreground="White"
+                                           Foreground="{DynamicResource SmartForegroundBrush}"
                                            FontSize="9"
                                            HorizontalAlignment="Right"
                                            VerticalAlignment="Center"
@@ -318,13 +343,27 @@
                                            TextAlignment="Right" />
                             </Grid>
                         </Border>
-                        <TextBlock Text="{Binding Destination}"
-                                   Foreground="#001F5B"
-                                   FontWeight="Bold"
-                                   FontSize="16"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,10" />
+                        <StackPanel Margin="0,0,0,10">
+                            <TextBlock Text="{Binding PreviewPrimaryLine}"
+                                       Foreground="#001F5B"
+                                       FontWeight="Bold"
+                                       FontSize="16"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center" />
+                            <TextBlock Text="‹  ›"
+                                       Foreground="#001F5B"
+                                       FontWeight="Bold"
+                                       FontSize="16"
+                                       TextAlignment="Center"
+                                       Visibility="{Binding IsStartAndDestinationVariant, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <TextBlock Text="{Binding PreviewSecondaryLine}"
+                                       Foreground="#001F5B"
+                                       FontWeight="Bold"
+                                       FontSize="16"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       Visibility="{Binding IsStartAndDestinationVariant, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        </StackPanel>
                         <ItemsControl ItemsSource="{Binding Stops}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -355,4 +394,4 @@
             </DockPanel>
         </materialDesign:Card>
     </Grid>
-</UserControl>
+</TabItem><TabItem Header="Fahrplan anpassen"><views:SevTimetableView xmlns:views="clr-namespace:SmartOepnv.AppShared.Views"/></TabItem></TabControl></UserControl>

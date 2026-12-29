@@ -1,8 +1,12 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SmartOepnv.AppShared.Helpers;
+using SmartOepnv.AppShared.Views;
 using SmartOepnv.Core;
+using SmartOepnv.Core.Dropbox;
 using SmartOepnv.Core.RoutePackage;
 
 namespace SmartOepnv.AppShared.ViewModels;
@@ -40,6 +44,22 @@ public partial class VehicleManagementViewModel : ObservableObject, IEditorAreaV
     [ObservableProperty] private VehicleManagementButtonState deleteButtonState = VehicleManagementButtonState.Idle;
 
     public IReadOnlyList<DispoRowColorOption> RowColorOptions => DispoRowColorOptions;
+
+    public List<string> KomTemplates => new RemoteDeviceSettingsTemplateStore().Load().Templates.Select(t => t.Name).ToList();
+
+    [RelayCommand]
+    private void ApplyKomTemplate(string? name)
+    {
+        if (SelectedVehicle is null || string.IsNullOrEmpty(name)) return;
+        var template = new RemoteDeviceSettingsTemplateStore().Load().Templates.FirstOrDefault(t => t.Name == name);
+        if (template is null) return;
+        template.Settings.SevTftApiToken = null;
+        using var doc = JsonDocument.Parse(RemoteDeviceSettingsService.BuildPayloadJson(0, template.Settings));
+        SelectedVehicle.KomSettings = doc.RootElement.GetProperty("settings").GetRawText();
+        StatusMessage = $"Vorlage {name} übernommen (ohne API-Token). Anzeigeauswahl am Fahrzeug hat Vorrang.";
+    }
+
+    public bool ShowRemoteSettingsSend => AppServices.IsPlannerApp;
 
     public ObservableCollection<RegisteredVehicleItem> Vehicles { get; } = [];
 
@@ -129,6 +149,18 @@ public partial class VehicleManagementViewModel : ObservableObject, IEditorAreaV
             return;
         }
 
+        var profiles = Vehicles.Where(v => !string.IsNullOrWhiteSpace(v.KomNumber)).ToList();
+        if (profiles.Any(v => !System.Text.RegularExpressions.Regex.IsMatch(v.KomNumber, "^[0-9]+$") ||
+            string.IsNullOrWhiteSpace(v.Name) || string.IsNullOrWhiteSpace(v.PhoneNumber) ||
+            string.IsNullOrEmpty(v.InsideProtocol) || string.IsNullOrEmpty(v.OutsideProtocol) ||
+            string.IsNullOrEmpty(v.InsideTransport) || string.IsNullOrEmpty(v.OutsideTransport) ||
+            v.Name.Contains('|') || v.Name.Contains(',')) ||
+            profiles.GroupBy(v => v.KomNumber).Any(g => g.Count() > 1))
+        {
+            StatusMessage = "Bitte eindeutige numerische KOM-Nummer, Name ohne Komma oder |, Telefon und beide Anzeigen samt Verbindung prüfen.";
+            return;
+        }
+
         var savedSelectionKey = BuildVehicleSelectionKey(SelectedVehicle);
 
         var redirects = editor.RegisteredVehiclePhoneRedirects.ToList();
@@ -147,7 +179,7 @@ public partial class VehicleManagementViewModel : ObservableObject, IEditorAreaV
 
         editor.ReplaceRegisteredVehicles(Vehicles.Select(CloneForSave).ToList());
         editor.ReplaceRegisteredVehiclePhoneRedirects(redirects);
-        AppServices.Routes.ApplyEditorChanges("fahrzeugverwaltung");
+        AppServices.Routes.ApplyEditorChanges("fahrzeugverwaltung", rebuildEmbeddedMedia: false);
         AppServices.PlannerLocal?.PersistFromEditor(editor);
         Maengelkarte.RefreshVehicleFilterOptions();
 
@@ -161,6 +193,124 @@ public partial class VehicleManagementViewModel : ObservableObject, IEditorAreaV
         if (showSuccessFeedback)
         {
             _ = ShowSaveSuccessFeedbackAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task ConfigureTabletAsync()
+    {
+        if (!ShowRemoteSettingsSend || !AppServices.Dropbox.Settings.IsConnected)
+        {
+            StatusMessage = "Bitte Dropbox im Planer verbinden.";
+            return;
+        }
+        var id = new System.Windows.Controls.TextBox { MaxLength = 12 };
+        var mode = new System.Windows.Controls.ComboBox
+        {
+            ItemsSource = new[] { "Variabler KOM aktiv", "Variabler KOM aus" },
+            SelectedIndex = 0
+        };
+        var buses = Vehicles.Where(v => !string.IsNullOrWhiteSpace(v.KomNumber)).ToList();
+        var bus = new System.Windows.Controls.ComboBox
+        {
+            ItemsSource = new[] { "Keine Zuweisung" }.Concat(buses.Select(v => $"{v.KomNumber} – {v.Name}")).ToList(),
+            SelectedIndex = 0
+        };
+        var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(18) };
+        var window = new Window { Title = "Tablet steuern", Owner = Application.Current.MainWindow,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Width = 480,
+            SizeToContent = SizeToContent.Height, Content = panel };
+        void Hint(string text) => panel.Children.Add(new System.Windows.Controls.TextBlock {
+            Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 4) });
+        Hint("Tablet-ID aus Administration (12 Zeichen)");
+        panel.Children.Add(id);
+        Hint("KOM-Abfrage bei jeder neuen Anmeldung");
+        panel.Children.Add(mode);
+        Hint("Fahrzeug jetzt zuweisen");
+        panel.Children.Add(bus);
+        Hint("Aktiv – nach Abmeldung erneut eingeben. Pausen behalten den KOM. Aus – feste Zuweisung, ohne Auswahl gelten wieder die ursprünglichen Tablet-Einstellungen.");
+        var send = new System.Windows.Controls.Button { Content = "An Tablet senden", Margin = new Thickness(0, 14, 0, 0) };
+        panel.Children.Add(send);
+        send.Click += (_, _) => window.DialogResult = true;
+        if (window.ShowDialog() != true) return;
+        var tablet = id.Text.Trim().ToLowerInvariant();
+        if (!System.Text.RegularExpressions.Regex.IsMatch(tablet, "^[a-f0-9]{12}$"))
+        {
+            StatusMessage = "Ungültige Tablet-ID. Bitte 12 Zeichen aus der Administration übernehmen.";
+            return;
+        }
+        var v = bus.SelectedIndex > 0 ? buses[bus.SelectedIndex - 1] : null;
+        if (v != null && (!System.Text.RegularExpressions.Regex.IsMatch(v.KomNumber, "^[0-9]+$") ||
+            buses.Count(x => x.KomNumber == v.KomNumber) != 1 || string.IsNullOrWhiteSpace(v.Name) ||
+            v.Name.IndexOfAny(new[] { ',', '|' }) >= 0 || !v.PhoneNumber.Any(char.IsDigit) ||
+            string.IsNullOrWhiteSpace(v.OutsideProtocol) || string.IsNullOrWhiteSpace(v.InsideProtocol) ||
+            string.IsNullOrWhiteSpace(v.OutsideTransport) || string.IsNullOrWhiteSpace(v.InsideTransport)))
+        {
+            StatusMessage = "Fahrzeugprofil unvollständig oder KOM nicht eindeutig.";
+            return;
+        }
+        var payload = JsonSerializer.Serialize(new {
+            tablet, command = Guid.NewGuid().ToString("N"), variable = mode.SelectedIndex == 0,
+            vehicle = v == null ? null : new { v.Name, v.PhoneNumber, v.KomNumber, v.OutsideProtocol,
+                v.InsideProtocol, v.OutsideTransport, v.InsideTransport, v.ZblPhone, v.MainPhones, v.KomSettings }
+        }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        try
+        {
+            await AppServices.Dropbox.UploadNamedFileAsync($"tablet_kom_{tablet}.json", payload, default);
+            StatusMessage = $"Auftrag für Tablet {tablet} in Dropbox bereitgestellt. Übernahme beim nächsten Abruf.";
+        }
+        catch (Exception ex) { StatusMessage = $"Tablet-Auftrag fehlgeschlagen: {ex.Message}"; }
+    }
+
+    [RelayCommand]
+    private async Task SendRemoteSettingsAsync()
+    {
+        if (!ShowRemoteSettingsSend)
+        {
+            return;
+        }
+
+        if (!AppServices.Dropbox.Settings.IsConnected)
+        {
+            StatusMessage = "Dropbox nicht verbunden – bitte Einstellungen öffnen.";
+            return;
+        }
+
+        var vehicles = Vehicles
+            .Where(v => !string.IsNullOrWhiteSpace(v.PhoneNumber))
+            .Select(v => new RegisteredVehicleInfo
+            {
+                Name = string.IsNullOrWhiteSpace(v.Name) ? v.PhoneNumber.Trim() : v.Name.Trim(),
+                PhoneNumber = v.PhoneNumber.Trim()
+            })
+            .ToList();
+
+        var picker = new RemoteSettingsSendDialog(vehicles, SelectedVehicle?.PhoneNumber)
+        {
+            Owner = Application.Current?.MainWindow
+        };
+        if (picker.ShowDialog() != true ||
+            string.IsNullOrWhiteSpace(picker.SelectedPhoneNumber) ||
+            picker.Settings is null)
+        {
+            return;
+        }
+
+        var vehicleName = picker.SelectedVehicleName ?? picker.SelectedPhoneNumber;
+        var vehiclePhone = picker.SelectedPhoneNumber;
+        var settings = picker.Settings;
+        StatusMessage = $"Einstellungen werden an {vehicleName} gesendet…";
+        try
+        {
+            await RemoteDeviceSettingsService
+                .UploadAsync(AppServices.Dropbox, vehiclePhone, settings)
+                .ConfigureAwait(true);
+            var fileName = RemoteDeviceSettingsService.BuildFileName(vehiclePhone);
+            StatusMessage = $"Einstellungen an {vehicleName} gesendet ({fileName}).";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Einstellungen senden fehlgeschlagen: {ex.Message}";
         }
     }
 
@@ -211,7 +361,11 @@ public partial class VehicleManagementViewModel : ObservableObject, IEditorAreaV
     }
 
     [RelayCommand]
-    private void SaveChanges() => CommitChanges();
+    private void SaveChanges()
+    {
+        StatusMessage = "Speichern…";
+        UiDispatch.RunAfterPaint(() => CommitChanges());
+    }
 
     private static string? BuildVehicleSelectionKey(RegisteredVehicleItem? vehicle)
     {
@@ -303,6 +457,20 @@ public partial class VehicleManagementViewModel : ObservableObject, IEditorAreaV
             v.FqnExpiry,
             v.DriverCardExpiry,
             v.LoginAsMainDevice,
+            v.KomNumber,
+            
+v.OutsideProtocol,
+            
+v.InsideProtocol,
+            
+v.OutsideTransport,
+            
+v.InsideTransport,
+            v.ZblPhone,
+            
+v.MainPhones,
+            
+v.KomSettings,
             v.PlannerDetails
         }));
 
@@ -332,6 +500,20 @@ public partial class VehicleManagementViewModel : ObservableObject, IEditorAreaV
         FqnExpiry = v.FqnExpiry,
         DriverCardExpiry = v.DriverCardExpiry,
         LoginAsMainDevice = v.LoginAsMainDevice,
+        KomNumber = v.KomNumber,
+        
+OutsideProtocol = v.OutsideProtocol,
+        
+InsideProtocol = v.InsideProtocol,
+        
+OutsideTransport = v.OutsideTransport,
+        
+InsideTransport = v.InsideTransport,
+        ZblPhone = v.ZblPhone,
+        
+MainPhones = v.MainPhones,
+        
+KomSettings = v.KomSettings,
         PlannerDetails = v.PlannerDetails?.Clone() ?? new RegisteredVehiclePlannerDetails()
     };
 }

@@ -1,9 +1,10 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using SmartOepnv.Core.RoutePackage;
 
 namespace SmartOepnv.Core.Dienstvorlagen;
 
-public sealed class DutyTemplateImportRow
+public sealed record DutyTemplateImportRow
 {
     public int SourceLineNumber { get; init; }
 
@@ -26,6 +27,12 @@ public sealed class DutyTemplateImportRow
 
     public string TripNumber { get; init; } = string.Empty;
 
+    public string FromStation { get; init; } = string.Empty;
+
+    public string ToStation { get; init; } = string.Empty;
+
+    public IReadOnlyList<UmlaufPdfReader.TimingPoint> TimingPoints { get; init; } = [];
+
     public string Remark { get; init; } = string.Empty;
 
     public string Preview
@@ -36,7 +43,7 @@ public sealed class DutyTemplateImportRow
             var core =
                 $"{LineCourse} · {Destination} · ab {FromTime} {FromStop} · an {ToTime} {ToStop}".Trim(' ', '·');
             var grouped = string.IsNullOrWhiteSpace(ImportGroup) ? core : $"[{ImportGroup}] {core}";
-            return $"{trip}{grouped}".Trim(' ', '·');
+            return $"{trip}{grouped} {Remark}".Trim(' ', '·');
         }
     }
 

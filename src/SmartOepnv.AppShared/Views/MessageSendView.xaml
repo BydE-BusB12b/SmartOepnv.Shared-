@@ -15,7 +15,7 @@
             <StackPanel Grid.Row="0" Margin="0,0,0,12">
                 <TextBlock Text="Nachricht senden"
                            FontWeight="SemiBold" FontSize="16" Margin="0,0,0,4" />
-                <TextBlock Text="Vorlagen aus messageTemplates (vom Planer im routes_export.json). Wählen Sie eine Vorlage, markieren Sie Fahrzeuge und senden Sie per Dropbox – wie „Meldung“ in der Android-Tracking-Karte."
+                <TextBlock Text="Vorlagen aus messageTemplates (vom Planer im routes_export.json). Wählen Sie eine Vorlage, markieren Sie Fahrzeuge und senden Sie über die aktive Verbindung – wie „Meldung“ in der Android-Tracking-Karte."
                            Opacity="0.65" FontSize="11" TextWrapping="Wrap" />
             </StackPanel>
 
@@ -81,9 +81,12 @@
                 </materialDesign:Card>
             </Grid>
 
-            <TextBlock Grid.Row="2" Margin="0,12,0,0"
+            <DockPanel Grid.Row="2">
+            <Button x:Name="Delivery" Content="Zustellstatus" DockPanel.Dock="Right" Margin="12,8,0,0" Visibility="Collapsed"/>
+            <TextBlock Margin="0,12,0,0"
                        Text="{Binding StatusMessage}"
                        TextWrapping="Wrap" Opacity="0.85" FontSize="12" />
+            </DockPanel>
         </Grid>
     </ScrollViewer>
 </UserControl>
